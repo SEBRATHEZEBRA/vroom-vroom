@@ -1,6 +1,6 @@
 import { signOut } from "@/auth"
  
-export function SignOut() {
+export const SignOut = () => {
   return (
     <form
       action={async () => {
@@ -8,7 +8,7 @@ export function SignOut() {
         await signOut()
       }}
     >
-      <button type="submit">Sign Out</button>
+      <button className="hover:scale-125" type="submit">Sign Out</button>
     </form>
   )
 }

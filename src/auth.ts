@@ -15,6 +15,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     token: "https://www.strava.com/oauth/token",
   })],
   // debug: true,
+  useSecureCookies: false,
   callbacks: {
     async jwt({ token, account, profile }) {
       if (account) {

@@ -1,0 +1,79 @@
+import axios from 'axios';
+import { auth } from '@/auth';
+
+export interface AthleteActivity {
+  id: number;
+  name: string;
+  distance: number;
+  moving_time: number;
+  elapsed_time: number;
+  total_elevation_gain: number;
+  elev_high: number;
+  elev_low: number;
+  start_date: string;
+  start_date_local: string;
+  timezone: string;
+  sport_type: string;
+  kudos_count: number;
+  comment_count: number;
+  athlete_count: number;
+  average_speed: number;
+  max_speed: number;
+  calories: number;
+}
+
+export const fetchWeeklyActivities = async (): Promise<AthleteActivity[]> => {
+  try {
+    const session = await auth();
+    const now = new Date();
+
+    // Get the most recent Monday at 00:00 UTC
+    const daysSinceMonday = (now.getUTCDay() + 6) % 7;
+    const lastMonday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday));
+
+    // Convert to UNIX timestamp (seconds)
+    const afterTimestamp = Math.floor(lastMonday.getTime() / 1000);
+    const beforeTimestamp = Math.floor(Date.now() / 1000);
+
+    const params = {
+      after: afterTimestamp,
+      before: beforeTimestamp,
+    };
+
+    const response = await axios.get('https://www.strava.com/api/v3/athlete/activities', {
+      headers: {
+        'Authorization': `Bearer ${session?.accessToken}`,
+      },
+      params,
+    });
+
+    const activities: AthleteActivity[] = response.data.map((activity: AthleteActivity) => {
+      return {
+        id: activity.id,
+        name: activity.name,
+        distance: activity.distance,
+        moving_time: activity.moving_time,
+        elapsed_time: activity.elapsed_time,
+        total_elevation_gain: activity.total_elevation_gain,
+        elev_high: activity.elev_high,
+        elev_low: activity.elev_low,
+        start_date: activity.start_date,
+        start_date_local: activity.start_date_local,
+        timezone: activity.timezone,
+        sport_type: activity.sport_type,
+        kudos_count: activity.kudos_count,
+        comment_count: activity.comment_count,
+        athlete_count: activity.athlete_count,
+        average_speed: activity.average_speed,
+        max_speed: activity.max_speed,
+        calories: activity.calories,
+      };
+    });
+
+    return activities;
+  } catch (err) {
+    console.error('Error fetching athlete info:', err);
+    
+    return [];
+  }
+};

@@ -1,9 +1,7 @@
-import { weekdays } from '@/components/activitySummary/helpers';
+import { weekdays } from '@/components/activitySummary/constants';
 import { AthleteActivity } from '@/lib/fetchAthleteActivities'
 
-
-
-export const renderWeeklySummary = (activityMap: Map<string, AthleteActivity[]>) => {
+export const renderWeeklySummary = (activityMap: Map<string | number, AthleteActivity[]>) => {
   return (
     <div className="flex">
       { weekdays.map((day) => {

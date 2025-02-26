@@ -22,23 +22,75 @@ export interface AthleteActivity {
   calories: number;
 }
 
-export const fetchWeeklyActivities = async (): Promise<AthleteActivity[]> => {
+const weeklyParams = () => {
+  const now = new Date();
+
+  // Get the most recent Monday at 00:00 UTC
+  const daysSinceMonday = (now.getUTCDay() + 6) % 7;
+  const lastMonday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday));
+
+  // Convert to UNIX timestamp (seconds)
+  const afterTimestamp = Math.floor(lastMonday.getTime() / 1000);
+  const beforeTimestamp = Math.floor(Date.now() / 1000);
+
+  return {
+    after: afterTimestamp,
+    before: beforeTimestamp,
+  };
+};
+
+const monthlyParams = () => {
+  const now = new Date();
+
+  // Get the first day of the current month at 00:00 UTC
+  const firstDayOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+
+  // Convert to UNIX timestamps (seconds)
+  const afterTimestamp = Math.floor(firstDayOfMonth.getTime() / 1000);
+  const beforeTimestamp = Math.floor(Date.now() / 1000);
+
+  return {
+    after: afterTimestamp,
+    before: beforeTimestamp,
+  };
+};
+
+const annualParams = () => {
+  const now = new Date();
+
+  // Get the first day of the current year at 00:00 UTC
+  const firstDayOfYear = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+
+  // Convert to UNIX timestamps (seconds)
+  const afterTimestamp = Math.floor(firstDayOfYear.getTime() / 1000);
+  const beforeTimestamp = Math.floor(Date.now() / 1000);
+
+  return {
+    after: afterTimestamp,
+    before: beforeTimestamp,
+  };
+};
+
+export const fetchActivities = async (
+  period: "weekly" | "monthly" | "annual"
+): Promise<AthleteActivity[]> => {
   try {
     const session = await auth();
-    const now = new Date();
-
-    // Get the most recent Monday at 00:00 UTC
-    const daysSinceMonday = (now.getUTCDay() + 6) % 7;
-    const lastMonday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday));
-
-    // Convert to UNIX timestamp (seconds)
-    const afterTimestamp = Math.floor(lastMonday.getTime() / 1000);
-    const beforeTimestamp = Math.floor(Date.now() / 1000);
-
-    const params = {
-      after: afterTimestamp,
-      before: beforeTimestamp,
-    };
+    
+    let params;
+    switch (period) {
+      case "weekly":
+        params = weeklyParams();
+        break;
+      case "monthly":
+        params = monthlyParams();
+        break;
+      case "annual":
+        params = annualParams();
+        break;
+      default:
+        throw new Error(`Invalid period: ${period}`);
+    }
 
     const response = await axios.get('https://www.strava.com/api/v3/athlete/activities', {
       headers: {

@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
-import { fetchWeeklyActivities } from '@/lib/fetchAthleteActivities';
+import { fetchActivities } from '@/lib/fetchAthleteActivities';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const session = await auth();
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const activities = await fetchWeeklyActivities();
+    const { searchParams } = new URL(request.url);
+    const period = (searchParams.get("period") as "weekly" | "monthly" | "annual") || "weekly";
+    const activities = await fetchActivities(period);
+    
     return NextResponse.json(activities);
   } catch (error) {
     console.error("Error fetching activities:", error);

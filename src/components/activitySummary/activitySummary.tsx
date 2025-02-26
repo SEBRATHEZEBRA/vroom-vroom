@@ -1,51 +1,61 @@
 "use client";
-import { ChevronRightIcon, ChevronLeftIcon } from '@heroicons/react/24/solid';
-import React, { useEffect, useState } from 'react';
+import { ChevronRightIcon, ChevronLeftIcon } from "@heroicons/react/24/solid";
+import React, { useEffect, useState } from "react";
 
 import { AthleteActivity } from "@/lib/fetchAthleteActivities";
-import { BasicButton } from '@/components/buttons/basicButton';
-import { createActivityMap } from '@/components/activitySummary/helpers';
-import { renderWeeklySummary } from '@/components/activitySummary/renderWeeklySummary';
+import { BasicButton } from "@/components/buttons/basicButton";
+import { createActivityMap } from "@/components/activitySummary/helpers";
+import { renderWeeklySummary } from "@/components/activitySummary/renderWeeklySummary";
+import { renderMonthlySummary } from "@/components/activitySummary/renderMonthlySummary";
+import { renderAnnualSummary } from '@/components/activitySummary/renderAnnualSummary';
 
-const summaryViewTitles = [
-  "Weekly Summary",
-  "Monthly Summary",
-  "Yearly Summary",
-  "All Time Summary",
-]
+const summaryViewTitles = ["Weekly Summary", "Monthly Summary", "Annual Summary"];
+
+const summaryViewPeriods = ["weekly", "monthly", "annual"];
+
+const renderMethods = [
+  renderWeeklySummary,
+  renderMonthlySummary,
+  renderAnnualSummary,
+];
 
 export const ActivitySummary = () => {
-  const [weeklyActivities, setWeeklyActivities] = useState<AthleteActivity[]>([]);
+  const [activityMap, setActivityMap] = useState<Map<string | number, AthleteActivity[]>>(new Map());
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [totalDistance, setTotalDistance] = useState(0);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const response = await fetch("/api/activities");
+        const period = summaryViewPeriods[currentIndex];
+        const response = await fetch(`/api/activities?period=${period}`);
         if (!response.ok) throw new Error("Failed to fetch activities");
-
         const data = await response.json();
-        setWeeklyActivities(data);
+  
+        const { activityMap: newActivityMap, totalDistance: newTotalDistance } = createActivityMap(data, period);
+        console.log("activity map: ", newActivityMap);
+        setActivityMap(newActivityMap);
+        setTotalDistance(newTotalDistance);
       } catch (err) {
         console.error("Error loading activities", err);
       }
     };
-
+  
     fetchData();
-  }, []);
+  }, [currentIndex]);
 
-  const { activityMap, totalDistance } = createActivityMap(weeklyActivities);
 
   const onNextClick = () => {
     setCurrentIndex((prevIndex) => (prevIndex + 1) % summaryViewTitles.length);
-  }
+  };
+
   const onPrevClick = () => {
-    setCurrentIndex((prevIndex) => prevIndex === 0 ? summaryViewTitles.length - 1 : prevIndex - 1);
-  }
+    setCurrentIndex((prevIndex) => (prevIndex === 0 ? summaryViewTitles.length - 1 : prevIndex - 1));
+  };
 
   return (
     <div className="flex flex-col justify-center items-center">
-      <div className="flex flex-row">
+      <div className="flex flex-row items-center gap-4">
         <BasicButton onClick={onPrevClick}>
           <ChevronLeftIcon className="h-8 w-8" />
         </BasicButton>
@@ -55,9 +65,9 @@ export const ActivitySummary = () => {
         </BasicButton>
       </div>
       <div className="flex">
-        { renderWeeklySummary(activityMap) }
+        {renderMethods[currentIndex](activityMap)}
       </div>
-      <h1 className="text-3xl">{Math.round((totalDistance / 1000) * 100) / 100}km</h1>
+      <h1 className="text-3xl">{Math.round((totalDistance / 1000) * 100) / 100} km</h1>
     </div>
   );
-}
+};

@@ -5,9 +5,9 @@ import React, { useEffect, useState } from "react";
 import { AthleteActivity } from "@/lib/fetchAthleteActivities";
 import { BasicButton } from "@/components/buttons/basicButton";
 import { createActivityMap } from "@/components/activitySummary/helpers";
-import { renderWeeklySummary } from "@/components/activitySummary/renderWeeklySummary";
-import { renderMonthlySummary } from "@/components/activitySummary/renderMonthlySummary";
-import { renderAnnualSummary } from '@/components/activitySummary/renderAnnualSummary';
+import { renderWeeklySummary } from "@/components/activitySummary/rendering/renderWeeklySummary";
+import { renderMonthlySummary } from "@/components/activitySummary/rendering/renderMonthlySummary";
+import { renderAnnualSummary } from '@/components/activitySummary/rendering/renderAnnualSummary';
 
 const summaryViewTitles = ["Weekly Summary", "Monthly Summary", "Annual Summary"];
 

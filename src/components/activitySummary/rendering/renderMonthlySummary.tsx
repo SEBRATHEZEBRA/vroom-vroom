@@ -1,4 +1,5 @@
 import { daysNumberConversion } from '@/components/activitySummary/constants';
+import { DayMarker } from '@/components/activitySummary/components/dayMarker';
 import { AthleteActivity } from '@/lib/fetchAthleteActivities'
 
 export const getFirstWeekdayAndDaysInCertainMonth = (): { firstWeekday: number, daysInMonth: number } => {
@@ -30,11 +31,7 @@ export const renderMonthlySummary = (activityMap: Map<string | number, AthleteAc
 
             return (
               <div key={colIndex} className="flex flex-col items-center">
-                <div 
-                  className={`text-black rounded-lg w-10 h-10 ${activityMap.get(currentDay) ? "bg-green-400" : "bg-slate-300"} border border-gray-300 shadow-md m-4 flex items-center justify-center`}
-                >
-                  {currentDay++}
-                </div>
+                <DayMarker showDayNumber={true} day={currentDay++} activityMap={activityMap} />
               </div>
             );
           })}

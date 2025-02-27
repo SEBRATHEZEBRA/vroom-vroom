@@ -1,6 +1,7 @@
 import { AthleteActivity } from '@/lib/fetchAthleteActivities';
 
 export const renderAnnualSummary = (activityMap: Map<string | number, AthleteActivity[]>) => {
+  console.log("activity map: ", activityMap);
   return (
       <div className="flex">
         {/* { weekdays.map((day) => {

@@ -23,27 +23,29 @@ export const ActivitySummary = () => {
   const [activityMap, setActivityMap] = useState<Map<string | number, AthleteActivity[]>>(new Map());
   const [currentIndex, setCurrentIndex] = useState(0);
   const [totalDistance, setTotalDistance] = useState(0);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchData = async () => {
+      setLoading(true);
       try {
         const period = summaryViewPeriods[currentIndex];
         const response = await fetch(`/api/activities?period=${period}`);
         if (!response.ok) throw new Error("Failed to fetch activities");
+
         const data = await response.json();
-  
         const { activityMap: newActivityMap, totalDistance: newTotalDistance } = createActivityMap(data, period);
-        console.log("activity map: ", newActivityMap);
         setActivityMap(newActivityMap);
         setTotalDistance(newTotalDistance);
       } catch (err) {
         console.error("Error loading activities", err);
+      } finally {
+        setLoading(false); //
       }
     };
-  
+
     fetchData();
   }, [currentIndex]);
-
 
   const onNextClick = () => {
     setCurrentIndex((prevIndex) => (prevIndex + 1) % summaryViewTitles.length);
@@ -64,10 +66,20 @@ export const ActivitySummary = () => {
           <ChevronRightIcon className="h-8 w-8" />
         </BasicButton>
       </div>
-      <div className="flex">
-        {renderMethods[currentIndex](activityMap)}
-      </div>
-      <h1 className="text-3xl">{Math.round((totalDistance / 1000) * 100) / 100} km</h1>
+
+      {loading ? (
+        <div className="flex">
+          <p className="text-xl text-white">Loading...</p>
+        </div>
+        ) : (
+        <>
+        <div className="flex">
+          {renderMethods[currentIndex](activityMap)}
+        </div>
+        <h1 className="text-3xl">{Math.round((totalDistance / 1000) * 100) / 100} km</h1>
+        </>
+      )}
     </div>
   );
 };
+

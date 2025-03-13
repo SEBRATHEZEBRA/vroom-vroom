@@ -92,14 +92,21 @@ export const fetchActivities = async (
         throw new Error(`Invalid period: ${period}`);
     }
 
-    const response = await axios.get('https://www.strava.com/api/v3/athlete/activities', {
-      headers: {
-        'Authorization': `Bearer ${session?.accessToken}`,
-      },
-      params,
-    });
+    let hasMoreData = false, page = 1;
+    const allActivities: AthleteActivity[] = [];
+    do {
+      const response = await axios.get('https://www.strava.com/api/v3/athlete/activities', {
+        headers: {
+          'Authorization': `Bearer ${session?.accessToken}`,
+        },
+        params: { ...params, page},
+      });
+      hasMoreData = response.data.length === 30;
+      allActivities.push(...response.data);
+      ++page;
+    } while (hasMoreData);
 
-    const activities: AthleteActivity[] = response.data.map((activity: AthleteActivity) => {
+    const activities: AthleteActivity[] = allActivities.map((activity: AthleteActivity) => {
       return {
         id: activity.id,
         name: activity.name,

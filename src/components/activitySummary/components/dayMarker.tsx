@@ -10,7 +10,7 @@ export const DayMarker = ({ showDayNumber=false, day, activityMap }: DayMarkerPr
   return (
     <div className="flex flex-col items-center">
       <div 
-        className={`text-black rounded-lg w-10 h-10 ${activityMap.get(day) ? "bg-green-400" : "bg-slate-300"} border border-gray-300 shadow-md m-4 flex items-center justify-center`}
+        className={`text-black rounded-lg w-10 h-10 ${activityMap.has(day) ? "bg-green-400" : "bg-slate-300"} border border-gray-300 shadow-md m-4 flex items-center justify-center`}
       >
         {showDayNumber ? day : null}
       </div>

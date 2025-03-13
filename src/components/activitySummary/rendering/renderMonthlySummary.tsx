@@ -1,18 +1,7 @@
-import { daysNumberConversion } from '@/components/activitySummary/constants';
 import { DayMarker } from '@/components/activitySummary/components/dayMarker';
+import { getFirstWeekdayAndDaysInCertainMonth } from '@/components/activitySummary/helpers';
 import { AthleteActivity } from '@/lib/fetchAthleteActivities'
 
-export const getFirstWeekdayAndDaysInCertainMonth = (): { firstWeekday: number, daysInMonth: number } => {
-  const now = new Date();
-  const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const firstWeekday = daysNumberConversion[firstDay];
-
-  return { 
-    firstWeekday,
-    daysInMonth
-  };
-};
 
 export const renderMonthlySummary = (activityMap: Map<string | number, AthleteActivity[]>) => {
   const { firstWeekday, daysInMonth } = getFirstWeekdayAndDaysInCertainMonth();

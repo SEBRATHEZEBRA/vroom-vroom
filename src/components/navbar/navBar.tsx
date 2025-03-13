@@ -3,10 +3,14 @@ import Link from 'next/link';
 
 import { auth } from '@/auth';
 import { SignOut } from '@/components/buttons/signOut';
-import { SignIn } from '@/components/buttons/signIn';
+import { redirect } from 'next/navigation';
 
 export const NavBar = async() => {
   const session = await auth();
+
+  if (!session) {
+    redirect('/login');
+  }
 
   return (
     <nav className="flex items-center justify-between p-4">
@@ -19,11 +23,7 @@ export const NavBar = async() => {
           height={100}
         />
       </Link>
-      { session?.user ? 
-        <SignOut />
-        :
-        <SignIn />
-      }
+      <SignOut />
     </nav>
   );
 }

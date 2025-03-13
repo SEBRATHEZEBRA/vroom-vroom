@@ -6,6 +6,7 @@ interface DayMarkerProps {
   activityMap: Map<string | number, AthleteActivity[]>;
 }
 
+// TODO: Create variants for different sizes
 export const DayMarker = ({ showDayNumber=false, day, activityMap }: DayMarkerProps) => {
   return (
     <div className="flex flex-col items-center">

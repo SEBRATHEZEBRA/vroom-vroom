@@ -1,4 +1,3 @@
-import { DayMarker } from '@/components/activitySummary/components/dayMarker';
 import { getFirstWeekdayAndDaysInCertainMonth } from '@/components/activitySummary/helpers';
 import { AthleteActivity } from '@/lib/fetchAthleteActivities';
 

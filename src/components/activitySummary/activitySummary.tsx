@@ -1,8 +1,8 @@
 "use client";
 import { ChevronRightIcon, ChevronLeftIcon } from "@heroicons/react/24/solid";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
-import { AthleteActivity } from "@/lib/fetchAthleteActivities";
 import { BasicButton } from "@/components/buttons/basicButton";
 import { createActivityMap } from "@/components/activitySummary/helpers";
 import { renderWeeklySummary } from "@/components/activitySummary/rendering/renderWeeklySummary";
@@ -10,42 +10,26 @@ import { renderMonthlySummary } from "@/components/activitySummary/rendering/ren
 import { renderAnnualSummary } from '@/components/activitySummary/rendering/renderAnnualSummary';
 
 const summaryViewTitles = ["Weekly Summary", "Monthly Summary", "Annual Summary"];
-
 const summaryViewPeriods = ["weekly", "monthly", "annual"];
+const renderMethods = [renderWeeklySummary, renderMonthlySummary, renderAnnualSummary];
 
-const renderMethods = [
-  renderWeeklySummary,
-  renderMonthlySummary,
-  renderAnnualSummary,
-];
+const fetchActivities = async (period: string) => {
+  const response = await fetch(`/api/activities?period=${period}`);
+  if (!response.ok) throw new Error("Failed to fetch activities");
+  return response.json();
+};
 
 export const ActivitySummary = () => {
-  const [activityMap, setActivityMap] = useState<Map<string | number, AthleteActivity[]>>(new Map());
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [totalDistance, setTotalDistance] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const period = summaryViewPeriods[currentIndex];
 
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const period = summaryViewPeriods[currentIndex];
-        const response = await fetch(`/api/activities?period=${period}`);
-        if (!response.ok) throw new Error("Failed to fetch activities");
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['activities', period],
+    queryFn: () => fetchActivities(period),
+  });
 
-        const data = await response.json();
-        const { activityMap: newActivityMap, totalDistance: newTotalDistance } = createActivityMap(data, period);
-        setActivityMap(newActivityMap);
-        setTotalDistance(newTotalDistance);
-      } catch (err) {
-        console.error("Error loading activities", err);
-      } finally {
-        setLoading(false); //
-      }
-    };
-
-    fetchData();
-  }, [currentIndex]);
+  const activityMap = data ? createActivityMap(data, period).activityMap : new Map();
+  const totalDistance = data ? createActivityMap(data, period).totalDistance : 0;
 
   const onNextClick = () => {
     setCurrentIndex((prevIndex) => (prevIndex + 1) % summaryViewTitles.length);
@@ -67,19 +51,24 @@ export const ActivitySummary = () => {
         </BasicButton>
       </div>
 
-      {loading ? (
+      {isLoading ? (
         <div className="flex">
           <p className="text-xl text-white">Loading...</p>
         </div>
-        ) : (
-        <>
+      ) : error ? (
         <div className="flex">
-          {renderMethods[currentIndex](activityMap)}
+          <p className="text-xl text-red-500">Failed to load activities</p>
         </div>
-        <h1 className="text-3xl">{Math.round((totalDistance / 1000) * 100) / 100} km</h1>
+      ) : (
+        <>
+          <div className="flex">
+            {renderMethods[currentIndex](activityMap)}
+          </div>
+          <h1 className="text-3xl">
+            {Math.round((totalDistance / 1000) * 100) / 100} km
+          </h1>
         </>
       )}
     </div>
   );
 };
-

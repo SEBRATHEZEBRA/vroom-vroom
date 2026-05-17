@@ -1,5 +1,5 @@
-import axios from 'axios';
-import { auth } from '@/auth';
+import axios from "axios";
+import { auth } from "@/auth";
 
 interface AthleteInfo {
   id: number;
@@ -20,15 +20,18 @@ interface AthleteInfo {
 export const fetchAthleteInfo = async (): Promise<AthleteInfo | undefined> => {
   try {
     const session = await auth();
-    const response = await axios.get('https://www.strava.com/api/v3/athlete', {
+    if (!session?.accessToken || (session as { error?: string }).error)
+      return undefined;
+
+    const response = await axios.get("https://www.strava.com/api/v3/athlete", {
       headers: {
-        'Authorization': `Bearer ${session?.accessToken}`,
+        Authorization: `Bearer ${session?.accessToken}`,
       },
     });
 
     return response.data;
   } catch (err) {
-    console.error('Error fetching athlete info:', err);
+    console.error("Error fetching athlete info:", err);
 
     return undefined;
   }

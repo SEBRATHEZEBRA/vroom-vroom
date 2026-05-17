@@ -1,6 +1,6 @@
-import axios from 'axios';
-import { fetchAthleteInfo } from '@/lib/fetchAthleteInfo';
-import { auth } from '@/auth';
+import axios from "axios";
+import { fetchAthleteInfo } from "@/lib/fetchAthleteInfo";
+import { auth } from "@/auth";
 
 export interface ActivityTotals {
   distance: number; // Distance in meters
@@ -25,17 +25,26 @@ export interface AthleteStatsResponse {
   biggest_climb_elevation_gain: number | null;
 }
 
-export const fetchAthleteStats = async (setAthleteStats: React.Dispatch<React.SetStateAction<AthleteStatsResponse | null>>): Promise<void> => {
+export const fetchAthleteStats = async (
+  setAthleteStats: React.Dispatch<
+    React.SetStateAction<AthleteStatsResponse | null>
+  >,
+): Promise<void> => {
   try {
     const session = await auth();
+    if (!session?.accessToken || (session as { error?: string }).error) return;
+
     const athleteData = await fetchAthleteInfo();
-    const response = await axios.get(`https://www.strava.com/api/v3/athletes/${athleteData?.id}/stats`, {
-      headers: {
-        'Authorization': `Bearer ${session?.accessToken}`,
+    const response = await axios.get(
+      `https://www.strava.com/api/v3/athletes/${athleteData?.id}/stats`,
+      {
+        headers: {
+          Authorization: `Bearer ${session?.accessToken}`,
+        },
       },
-    });
+    );
     setAthleteStats(response.data);
   } catch (err) {
-    console.error('Error fetching athlete info:', err);
+    console.error("Error fetching athlete info:", err);
   }
 };

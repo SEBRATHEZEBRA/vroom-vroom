@@ -15,11 +15,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "vroom-vroom",
-  description: "Displaying nice Strava data in a quick way",
+  title: "vroom-vroom — Training Intelligence",
+  description: "Training intelligence for runners and trail runners",
   icons: {
-    icon: "vroom-vroom.jpg",
-  }
+    icon: "/vroom-vroom.jpg",
+  },
 };
 
 export default function RootLayout({
@@ -28,12 +28,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang='en' className='dark'>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-gradient-to-b from-indigo-500 to-indigo-800 min-h-screen`}
+        className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-screen`}
       >
         <QueryProvider>
-          <main className="flex-grow min-h-screen">{children}</main>
+          <main className='flex-grow min-h-screen'>{children}</main>
           <Footer />
         </QueryProvider>
       </body>

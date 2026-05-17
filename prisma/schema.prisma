@@ -1,0 +1,142 @@
+// ---------------------------------------------------------------------------
+// Prisma Schema — Session Intelligence data model
+// ---------------------------------------------------------------------------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  stravaId      Int       @unique
+  firstName     String?
+  lastName      String?
+  profileImage  String?
+  sex           String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  thresholdPace Float?    // secs/km — user-configured or auto-estimated
+  maxHeartRate  Int?
+  restingHR     Int?
+
+  activities    Activity[]
+  analyses      SessionAnalysis[]
+
+  @@map("users")
+}
+
+model Activity {
+  id                  String    @id @default(cuid())
+  stravaId            Int       @unique
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name                String
+  description         String?
+  sportType           String
+  type                String
+  stravaWorkoutType   Int?
+
+  distance            Float     // meters
+  movingTime          Int       // seconds
+  elapsedTime         Int       // seconds
+  totalElevationGain  Float     // meters
+  elevHigh            Float?
+  elevLow             Float?
+
+  averageSpeed        Float     // m/s
+  maxSpeed            Float     // m/s
+  averageHeartrate    Float?
+  maxHeartrate        Float?
+  averageCadence      Float?
+  weightedAverageWatts Float?
+  calories            Float?
+  sufferScore         Int?
+
+  startDate           DateTime
+  startDateLocal      DateTime
+  timezone            String?
+
+  splitsMetric        Json?     // StravaSplit[]
+  laps                Json?     // StravaLap[]
+
+  prCount             Int       @default(0)
+  achievementCount    Int       @default(0)
+  kudosCount          Int       @default(0)
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  analysis            SessionAnalysis?
+
+  @@index([userId, startDate])
+  @@index([startDate])
+  @@map("activities")
+}
+
+model SessionAnalysis {
+  id                      String    @id @default(cuid())
+  activityId              String    @unique
+  activity                Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  workoutType             String    // WorkoutType enum value
+  workoutTypeConfidence   Float
+
+  // Pace metrics
+  averagePace             Float     // secs/km
+  fastestSplitPace        Float?
+  slowestSplitPace        Float?
+  paceCV                  Float     // coefficient of variation
+  negativeSplitRatio      Float?
+  fadePercentage          Float?
+  gradeAdjustedPace       Float?
+
+  // Heart rate metrics
+  averageHR               Float?
+  maxHR                   Float?
+  hrZoneDistribution      Json?     // number[]
+  hrDrift                 Float?
+  intensityFactor         Float?
+
+  // Elevation metrics
+  totalAscent             Float
+  totalDescent            Float
+  vertPerHour             Float
+  climbingPace            Float?
+  descendingPace          Float?
+  terrainDifficultyScore  Float
+
+  // Trail metrics
+  isTrailRun              Boolean   @default(false)
+  climbingEfficiency      Float?
+  descentEfficiency       Float?
+  elevationGainPerKm      Float?
+
+  // Scores
+  trainingLoad            Float
+  recoveryImpact          Float
+  fatigueContribution     Float
+  sessionQuality          Float
+
+  // TRIMP / TSS
+  trimp                   Float
+  estimatedTSS            Float
+
+  insights                Json      // TrainingInsight[]
+
+  analyzedAt              DateTime  @default(now())
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([userId, analyzedAt])
+  @@index([workoutType])
+  @@map("session_analyses")
+}

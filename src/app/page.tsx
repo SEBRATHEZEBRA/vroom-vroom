@@ -1,11 +1,12 @@
-import { NavBar } from '@/components/navbar/navBar';
-import { ActivitySummary } from '@/components/activitySummary/activitySummary';
+import { auth } from "@/auth";
+import { redirect } from "next/navigation";
 
 export default async function Home() {
-  return (
-    <>
-      <NavBar />
-      <ActivitySummary />
-    </>
-  );
+  const session = await auth();
+
+  if (!session) {
+    redirect("/login");
+  }
+
+  redirect("/dashboard");
 }

@@ -1,5 +1,6 @@
 import NextAuth from "next-auth";
 import Strava from "next-auth/providers/strava";
+import { prisma, isDbAvailable, markDbFailed } from "@/lib/db";
 
 // Singleton refresh lock — prevents concurrent refresh attempts from racing
 let refreshPromise: Promise<Record<string, unknown>> | null = null;
@@ -69,6 +70,31 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   ],
   // debug: true,
   useSecureCookies: false,
+  events: {
+    async signIn({ profile }) {
+      if (!profile?.id) return;
+      try {
+        const p = profile as Record<string, unknown>;
+        const firstName = typeof p.firstname === "string" ? p.firstname : null;
+        const lastName = typeof p.lastname === "string" ? p.lastname : null;
+        const profileImage =
+          typeof profile.image === "string" ? profile.image : null;
+
+        await prisma.user.upsert({
+          where: { stravaId: Number(profile.id) },
+          update: { firstName, lastName, profileImage },
+          create: {
+            stravaId: Number(profile.id),
+            firstName,
+            lastName,
+            profileImage,
+          },
+        });
+      } catch (err) {
+        console.error("Failed to upsert user:", err);
+      }
+    },
+  },
   callbacks: {
     async jwt({ token, account, profile }) {
       // Fresh sign-in: store initial token data
@@ -76,9 +102,58 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.accessToken = account.access_token;
         token.refreshToken = account.refresh_token;
         token.expires_at = account.expires_at;
-        token.userId = profile?.id;
+        token.stravaId = profile?.id ? Number(profile.id) : undefined;
         token.error = undefined;
+
+        // Look up DB user id — non-fatal if DB is unreachable
+        if (profile?.id && isDbAvailable()) {
+          try {
+            const dbUser = await prisma.user.findUnique({
+              where: { stravaId: Number(profile.id) },
+              select: { id: true },
+            });
+            token.userId = dbUser?.id;
+          } catch (err) {
+            markDbFailed();
+            console.warn(
+              "DB unavailable during sign-in, userId not resolved:",
+              err,
+            );
+          }
+        }
+
         return token;
+      }
+
+      // Migrate old tokens: if userId is numeric (Strava ID), resolve to DB cuid
+      if (
+        (token.userId && typeof token.userId !== "string") ||
+        (typeof token.userId === "string" && /^\d+$/.test(token.userId))
+      ) {
+        const stravaId = Number(token.userId ?? token.stravaId);
+        if (stravaId && isDbAvailable()) {
+          try {
+            const dbUser = await prisma.user.findUnique({
+              where: { stravaId },
+              select: { id: true },
+            });
+            if (dbUser) {
+              token.userId = dbUser.id;
+            } else {
+              const newUser = await prisma.user.create({
+                data: { stravaId },
+                select: { id: true },
+              });
+              token.userId = newUser.id;
+            }
+          } catch (err) {
+            markDbFailed();
+            console.warn(
+              "DB unavailable during token migration, keeping numeric userId:",
+              err,
+            );
+          }
+        }
       }
 
       // No refresh token means we can't refresh — force re-auth

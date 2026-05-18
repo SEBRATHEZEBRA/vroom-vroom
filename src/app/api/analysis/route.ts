@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { getCachedAnalyses, analyzeAndPersist } from "@/lib/sync";
 import { fetchDetailedActivity } from "@/lib/strava/fetchDetailedActivity";
-import { analyzeSession } from "@/lib/intelligence";
 
 export async function GET(request: Request) {
   try {
     const session = await auth();
-    if (!session) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -16,29 +16,42 @@ export async function GET(request: Request) {
     if (!activityId) {
       return NextResponse.json(
         { error: "activityId is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const detailed = await fetchDetailedActivity(Number(activityId));
-    if (!detailed) {
+    const stravaId = Number(activityId);
+
+    // Check DB cache first
+    const { cached } = await getCachedAnalyses([stravaId]);
+    if (cached.has(stravaId)) {
+      const detailed = await fetchDetailedActivity(stravaId);
+      return NextResponse.json({
+        activity: detailed,
+        analysis: cached.get(stravaId),
+        fromCache: true,
+      });
+    }
+
+    // Not cached — analyze and persist
+    const result = await analyzeAndPersist(stravaId, session.user.id, []);
+    if (!result) {
       return NextResponse.json(
         { error: "Activity not found" },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
-    const analysis = analyzeSession(detailed);
-
     return NextResponse.json({
-      activity: detailed,
-      analysis,
+      activity: result.detailed,
+      analysis: result.analysis,
+      fromCache: false,
     });
   } catch (error) {
     console.error("Error analyzing activity:", error);
     return NextResponse.json(
       { error: "Error analyzing activity" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

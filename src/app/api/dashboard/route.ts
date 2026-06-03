@@ -29,13 +29,8 @@ export async function GET() {
     }
 
     const userId = session.user.id;
-    const t0 = Date.now();
-    const lap = (label: string) =>
-      console.log(`[dashboard] ${label}: ${Date.now() - t0}ms`);
-
     // 1. Fetch recent activities from Strava (last 4 weeks)
     const activities = await fetchActivities("monthly");
-    lap(`1. fetchActivities (${activities.length} total)`);
 
     // 3. Filter to running activities (needed before cache check)
     const runActivities = activities.filter((a) =>
@@ -50,10 +45,6 @@ export async function GET() {
       getCachedAnalyses(stravaIds),
       syncActivities(userId, activities),
     ]);
-    lap(
-      `2+3. sync+cache (parallel) — cached=${cached.size} uncached=${uncachedStravaIds.length}`,
-    );
-
     // 5. Analyze only uncached activities (the expensive part) — run in parallel
     const recentContext = runActivities.map((a) => ({
       averageSpeed: a.average_speed,
@@ -62,17 +53,12 @@ export async function GET() {
 
     await Promise.all(
       uncachedStravaIds.map(async (stravaId) => {
-        const ta = Date.now();
         const result = await analyzeAndPersist(stravaId, userId, recentContext);
-        console.log(
-          `[dashboard]   analyzeAndPersist(${stravaId}): ${Date.now() - ta}ms`,
-        );
         if (result) {
           cached.set(stravaId, result.analysis);
         }
       }),
     );
-    lap("4. all analyses done");
 
     // 6. Collect analyses in order
     const analyses: SessionAnalysis[] = [];

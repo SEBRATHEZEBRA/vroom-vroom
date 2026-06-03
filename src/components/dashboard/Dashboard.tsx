@@ -2,12 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import {
-  Activity,
-  Mountain,
-  Timer,
-  Gauge,
-} from "lucide-react";
+import { Activity, Mountain, Timer, Gauge } from "lucide-react";
 
 import { MetricCard } from "./MetricCard";
 import { TrainingLoadChart } from "./TrainingLoadChart";
@@ -18,7 +13,9 @@ import { formatDistance, formatDuration, formatPace } from "@/lib/formatters";
 import type { DashboardData } from "@/types/analysis";
 import type { DetailedActivity } from "@/types/activity";
 
-async function fetchDashboardData(): Promise<DashboardData & { activities: DetailedActivity[] }> {
+async function fetchDashboardData(): Promise<
+  DashboardData & { activities: DetailedActivity[] }
+> {
   const res = await fetch("/api/dashboard");
   if (!res.ok) throw new Error("Failed to fetch dashboard data");
   const data = await res.json();
@@ -56,8 +53,8 @@ export function Dashboard() {
 
   if (!dashData) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <p className="text-muted-foreground">Unable to load training data</p>
+      <div className='flex items-center justify-center min-h-[60vh]'>
+        <p className='text-muted-foreground'>Unable to load training data</p>
       </div>
     );
   }
@@ -68,21 +65,29 @@ export function Dashboard() {
   const now = new Date();
   const daysSinceMonday = (now.getUTCDay() + 6) % 7;
   const mondayTs = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday)
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() - daysSinceMonday,
+    ),
   ).getTime();
 
   const thisWeekActivities = (rawActivities ?? []).filter(
-    (a: { start_date: string }) => new Date(a.start_date).getTime() >= mondayTs
+    (a: { start_date: string }) => new Date(a.start_date).getTime() >= mondayTs,
   );
 
   const weekDistanceM = thisWeekActivities.reduce(
-    (sum: number, a: { distance: number }) => sum + a.distance, 0
+    (sum: number, a: { distance: number }) => sum + a.distance,
+    0,
   );
   const weekElevation = thisWeekActivities.reduce(
-    (sum: number, a: { total_elevation_gain: number }) => sum + a.total_elevation_gain, 0
+    (sum: number, a: { total_elevation_gain: number }) =>
+      sum + a.total_elevation_gain,
+    0,
   );
   const weekDuration = thisWeekActivities.reduce(
-    (sum: number, a: { moving_time: number }) => sum + a.moving_time, 0
+    (sum: number, a: { moving_time: number }) => sum + a.moving_time,
+    0,
   );
   const weekRunCount = thisWeekActivities.length;
 
@@ -143,65 +148,72 @@ export function Dashboard() {
       achievement_count: 0,
       kudos_count: 0,
       average_temp: null,
-    })
+    }),
   );
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className='mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6'>
       {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        <h1 className="text-2xl font-bold tracking-tight">Session Intelligence</h1>
-        <p className="text-sm text-muted-foreground mt-1">
+        <h1 className='text-3xl font-extrabold tracking-tight uppercase'>
+          Session Intelligence
+        </h1>
+        <p className='text-xs font-mono text-muted-foreground mt-1 uppercase tracking-widest'>
           Your training at a glance
         </p>
       </motion.div>
 
       {/* Top metric cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
         <MetricCard
-          label="This Week"
+          label='This Week'
           value={formatDistance(weekDistanceM)}
           subValue={`${weekRunCount} run${weekRunCount !== 1 ? "s" : ""}`}
-          icon={<Activity className="h-5 w-5" />}
+          icon={<Activity className='h-5 w-5' />}
           delay={0.05}
         />
         <MetricCard
-          label="Elevation"
+          label='Elevation'
           value={`${Math.round(weekElevation)}m`}
-          subValue="total ascent"
-          icon={<Mountain className="h-5 w-5" />}
+          subValue='total ascent'
+          icon={<Mountain className='h-5 w-5' />}
           delay={0.1}
         />
         <MetricCard
-          label="Time"
+          label='Time'
           value={formatDuration(weekDuration)}
-          subValue="moving time"
-          icon={<Timer className="h-5 w-5" />}
+          subValue='moving time'
+          icon={<Timer className='h-5 w-5' />}
           delay={0.15}
         />
         <MetricCard
-          label="Avg Pace"
-          value={avgPaceThisWeek > 0 ? `${formatPace(avgPaceThisWeek)}/km` : "--"}
-          subValue="this week"
-          icon={<Gauge className="h-5 w-5" />}
+          label='Avg Pace'
+          value={
+            avgPaceThisWeek > 0 ? `${formatPace(avgPaceThisWeek)}/km` : "--"
+          }
+          subValue='this week'
+          icon={<Gauge className='h-5 w-5' />}
           delay={0.2}
         />
       </div>
 
       {/* Main grid */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className='grid gap-6 lg:grid-cols-3'>
         {/* Left column — 2/3 width */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className='lg:col-span-2 space-y-6'>
           <TrainingLoadChart weekSummaries={weekSummaries} />
-          <RecentSessions sessions={recentSessions} activities={activityDetails} />
+          <RecentSessions
+            sessions={recentSessions}
+            activities={activityDetails}
+          />
         </div>
 
         {/* Right column — 1/3 width */}
-        <div className="space-y-6">
+        <div className='space-y-6'>
           <RecoveryIndicator status={trainingStatus} />
           <InsightsPanel insights={allInsights} />
         </div>
@@ -212,24 +224,27 @@ export function Dashboard() {
 
 function DashboardSkeleton() {
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div className="space-y-2">
-        <div className="h-7 w-48 rounded bg-muted animate-pulse" />
-        <div className="h-4 w-36 rounded bg-muted/50 animate-pulse" />
+    <div className='mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6'>
+      <div className='space-y-2'>
+        <div className='h-7 w-48 rounded bg-muted animate-pulse' />
+        <div className='h-4 w-36 rounded bg-muted/50 animate-pulse' />
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
         {[...Array(4)].map((_, i) => (
-          <div key={i} className="h-24 rounded-xl border border-border bg-card animate-pulse" />
+          <div
+            key={i}
+            className='h-24 rounded-lg border-2 border-border bg-card animate-pulse'
+          />
         ))}
       </div>
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="h-80 rounded-xl border border-border bg-card animate-pulse" />
-          <div className="h-64 rounded-xl border border-border bg-card animate-pulse" />
+      <div className='grid gap-6 lg:grid-cols-3'>
+        <div className='lg:col-span-2 space-y-6'>
+          <div className='h-80 rounded-lg border-2 border-border bg-card animate-pulse' />
+          <div className='h-64 rounded-lg border-2 border-border bg-card animate-pulse' />
         </div>
-        <div className="space-y-6">
-          <div className="h-72 rounded-xl border border-border bg-card animate-pulse" />
-          <div className="h-64 rounded-xl border border-border bg-card animate-pulse" />
+        <div className='space-y-6'>
+          <div className='h-72 rounded-lg border-2 border-border bg-card animate-pulse' />
+          <div className='h-64 rounded-lg border-2 border-border bg-card animate-pulse' />
         </div>
       </div>
     </div>

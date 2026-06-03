@@ -13,27 +13,27 @@ interface RecoveryIndicatorProps {
 const STATUS_CONFIG = {
   fresh: {
     label: "Fresh",
-    color: "text-emerald-400",
-    bg: "bg-emerald-400",
-    ring: "ring-emerald-400/20",
+    color: "text-emerald-700",
+    bg: "bg-emerald-600",
+    ring: "ring-emerald-600/30",
   },
   optimal: {
     label: "Optimal",
-    color: "text-sky-400",
-    bg: "bg-sky-400",
-    ring: "ring-sky-400/20",
+    color: "text-sky-700",
+    bg: "bg-sky-600",
+    ring: "ring-sky-600/30",
   },
   fatigued: {
     label: "Fatigued",
-    color: "text-amber-400",
-    bg: "bg-amber-400",
-    ring: "ring-amber-400/20",
+    color: "text-amber-700",
+    bg: "bg-amber-600",
+    ring: "ring-amber-600/30",
   },
   overreaching: {
     label: "Overreaching",
-    color: "text-rose-400",
-    bg: "bg-rose-400",
-    ring: "ring-rose-400/20",
+    color: "text-rose-700",
+    bg: "bg-rose-600",
+    ring: "ring-rose-600/30",
   },
 } as const;
 
@@ -60,7 +60,7 @@ export function RecoveryIndicator({ status }: RecoveryIndicatorProps) {
                 <path
                   d='M 10 65 A 50 50 0 0 1 110 65'
                   fill='none'
-                  stroke='hsl(240, 3.7%, 15.9%)'
+                  stroke='hsl(var(--muted))'
                   strokeWidth='8'
                   strokeLinecap='round'
                 />
@@ -72,6 +72,7 @@ export function RecoveryIndicator({ status }: RecoveryIndicatorProps) {
                   strokeWidth='8'
                   strokeLinecap='round'
                   className={config.color}
+                  strokeOpacity={0.9}
                   initial={{ pathLength: 0 }}
                   animate={{ pathLength: raceReadinessAngle / 180 }}
                   transition={{ duration: 1.2, delay: 0.5, ease: "easeOut" }}
@@ -131,8 +132,8 @@ export function RecoveryIndicator({ status }: RecoveryIndicatorProps) {
                   className={cn(
                     "text-lg font-semibold",
                     status.trainingStressBalance > 0
-                      ? "text-emerald-400"
-                      : "text-amber-400",
+                      ? "text-emerald-700"
+                      : "text-amber-700",
                   )}
                 >
                   {status.trainingStressBalance > 0 ? "+" : ""}

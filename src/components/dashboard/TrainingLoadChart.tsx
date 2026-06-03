@@ -55,37 +55,37 @@ export function TrainingLoadChart({ weekSummaries }: TrainingLoadChartProps) {
                   >
                     <stop
                       offset='5%'
-                      stopColor='hsl(142, 71%, 45%)'
-                      stopOpacity={0.3}
+                      stopColor='hsl(152, 50%, 35%)'
+                      stopOpacity={0.35}
                     />
                     <stop
                       offset='95%'
-                      stopColor='hsl(142, 71%, 45%)'
+                      stopColor='hsl(152, 50%, 35%)'
                       stopOpacity={0}
                     />
                   </linearGradient>
                   <linearGradient id='elevGradient' x1='0' y1='0' x2='0' y2='1'>
                     <stop
                       offset='5%'
-                      stopColor='hsl(38, 92%, 50%)'
-                      stopOpacity={0.3}
+                      stopColor='hsl(32, 88%, 45%)'
+                      stopOpacity={0.35}
                     />
                     <stop
                       offset='95%'
-                      stopColor='hsl(38, 92%, 50%)'
+                      stopColor='hsl(32, 88%, 45%)'
                       stopOpacity={0}
                     />
                   </linearGradient>
                 </defs>
                 <XAxis
                   dataKey='week'
-                  tick={{ fontSize: 11, fill: "hsl(240, 5%, 64.9%)" }}
+                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
                   yAxisId='left'
-                  tick={{ fontSize: 11, fill: "hsl(142, 71%, 45%)" }}
+                  tick={{ fontSize: 11, fill: "hsl(152, 50%, 35%)" }}
                   axisLine={false}
                   tickLine={false}
                   unit=' km'
@@ -93,18 +93,19 @@ export function TrainingLoadChart({ weekSummaries }: TrainingLoadChartProps) {
                 <YAxis
                   yAxisId='right'
                   orientation='right'
-                  tick={{ fontSize: 11, fill: "hsl(38, 92%, 50%)" }}
+                  tick={{ fontSize: 11, fill: "hsl(32, 88%, 45%)" }}
                   axisLine={false}
                   tickLine={false}
                   unit=' m'
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "hsl(240, 6%, 10%)",
-                    border: "1px solid hsl(240, 3.7%, 15.9%)",
-                    borderRadius: "8px",
+                    backgroundColor: "hsl(var(--card))",
+                    border: "2px solid hsl(var(--border))",
+                    borderRadius: "6px",
                     fontSize: "12px",
-                    color: "hsl(0, 0%, 98%)",
+                    color: "hsl(var(--foreground))",
+                    fontFamily: "var(--font-space-mono)",
                   }}
                   formatter={(value, name) => {
                     if (name === "distance") return [`${value} km`, "Distance"];
@@ -117,7 +118,7 @@ export function TrainingLoadChart({ weekSummaries }: TrainingLoadChartProps) {
                   yAxisId='left'
                   type='monotone'
                   dataKey='distance'
-                  stroke='hsl(142, 71%, 45%)'
+                  stroke='hsl(152, 50%, 35%)'
                   strokeWidth={2}
                   fill='url(#distanceGradient)'
                 />
@@ -125,7 +126,7 @@ export function TrainingLoadChart({ weekSummaries }: TrainingLoadChartProps) {
                   yAxisId='right'
                   type='monotone'
                   dataKey='elevation'
-                  stroke='hsl(38, 92%, 50%)'
+                  stroke='hsl(32, 88%, 45%)'
                   strokeWidth={2}
                   fill='url(#elevGradient)'
                 />

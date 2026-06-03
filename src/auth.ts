@@ -122,6 +122,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
         }
 
+        // Fall back to Strava ID so the session stays valid when DB is down.
+        // The numeric-string migration path will upgrade it to a cuid on the
+        // next request once the DB is reachable again.
+        if (!token.userId && profile?.id) {
+          token.userId = String(profile.id);
+        }
+
         return token;
       }
 

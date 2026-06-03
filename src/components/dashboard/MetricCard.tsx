@@ -30,20 +30,22 @@ export function MetricCard({
       transition={{ duration: 0.4, delay, ease: "easeOut" }}
     >
       <Card className={cn("p-5", className)}>
-        <div className="flex items-start justify-between">
-          <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <div className='flex items-start justify-between'>
+          <div className='space-y-1'>
+            <p className='text-[10px] font-bold uppercase tracking-widest text-muted-foreground'>
               {label}
             </p>
-            <div className="flex items-baseline gap-2">
-              <p className="text-2xl font-bold tracking-tight">{value}</p>
+            <div className='flex items-baseline gap-2'>
+              <p className='text-2xl font-mono font-bold tracking-tight'>
+                {value}
+              </p>
               {trend && (
                 <span
                   className={cn(
-                    "text-xs font-medium",
-                    trend === "up" && "text-emerald-400",
-                    trend === "down" && "text-rose-400",
-                    trend === "neutral" && "text-muted-foreground"
+                    "text-xs font-bold",
+                    trend === "up" && "text-emerald-700",
+                    trend === "down" && "text-rose-700",
+                    trend === "neutral" && "text-muted-foreground",
                   )}
                 >
                   {trend === "up" ? "+" : trend === "down" ? "-" : ""}
@@ -51,12 +53,12 @@ export function MetricCard({
               )}
             </div>
             {subValue && (
-              <p className="text-xs text-muted-foreground">{subValue}</p>
+              <p className='text-[10px] font-mono text-muted-foreground uppercase tracking-wide'>
+                {subValue}
+              </p>
             )}
           </div>
-          {icon && (
-            <div className="text-muted-foreground/50">{icon}</div>
-          )}
+          {icon && <div className='text-primary/60'>{icon}</div>}
         </div>
       </Card>
     </motion.div>

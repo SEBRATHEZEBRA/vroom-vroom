@@ -1,12 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import {
-  Lightbulb,
-  TrendingUp,
-  AlertTriangle,
-  Trophy,
-} from "lucide-react";
+import { Lightbulb, TrendingUp, AlertTriangle, Trophy } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import type { TrainingInsight } from "@/types/analysis";
 import { cn } from "@/lib/utils";
@@ -23,17 +18,17 @@ const INSIGHT_ICON = {
 } as const;
 
 const INSIGHT_STYLE = {
-  positive: "border-emerald-500/20 bg-emerald-500/5",
-  neutral: "border-border bg-muted/20",
-  warning: "border-amber-500/20 bg-amber-500/5",
-  achievement: "border-sky-500/20 bg-sky-500/5",
+  positive: "border-emerald-700/30 bg-emerald-600/10",
+  neutral: "border-border bg-muted/30",
+  warning: "border-amber-700/30 bg-amber-600/10",
+  achievement: "border-sky-700/30 bg-sky-600/10",
 } as const;
 
 const ICON_STYLE = {
-  positive: "text-emerald-400",
+  positive: "text-emerald-700",
   neutral: "text-muted-foreground",
-  warning: "text-amber-400",
-  achievement: "text-sky-400",
+  warning: "text-amber-700",
+  achievement: "text-sky-700",
 } as const;
 
 export function InsightsPanel({ insights }: InsightsPanelProps) {
@@ -51,7 +46,7 @@ export function InsightsPanel({ insights }: InsightsPanelProps) {
           <CardTitle>Coach Insights</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="space-y-2">
+          <div className='space-y-2'>
             {displayInsights.map((insight, i) => {
               const Icon = INSIGHT_ICON[insight.type];
               return (
@@ -62,16 +57,21 @@ export function InsightsPanel({ insights }: InsightsPanelProps) {
                   transition={{ duration: 0.3, delay: 0.06 * i }}
                   className={cn(
                     "flex items-start gap-3 rounded-lg border p-3",
-                    INSIGHT_STYLE[insight.type]
+                    INSIGHT_STYLE[insight.type],
                   )}
                 >
-                  <Icon className={cn("h-4 w-4 mt-0.5 shrink-0", ICON_STYLE[insight.type])} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium leading-snug">
+                  <Icon
+                    className={cn(
+                      "h-4 w-4 mt-0.5 shrink-0",
+                      ICON_STYLE[insight.type],
+                    )}
+                  />
+                  <div className='min-w-0'>
+                    <p className='text-sm font-medium leading-snug'>
                       {insight.message}
                     </p>
                     {insight.detail && (
-                      <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+                      <p className='mt-0.5 text-xs text-muted-foreground leading-relaxed'>
                         {insight.detail}
                       </p>
                     )}
@@ -80,7 +80,7 @@ export function InsightsPanel({ insights }: InsightsPanelProps) {
               );
             })}
             {displayInsights.length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-6">
+              <p className='text-sm text-muted-foreground text-center py-6'>
                 Complete a run to see coaching insights
               </p>
             )}

@@ -78,7 +78,7 @@ function SessionRow({
       initial={{ opacity: 0, x: -8 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.3, delay: 0.1 * index }}
-      className='group relative flex items-start gap-4 rounded-lg border border-transparent p-3 transition-colors hover:border-border hover:bg-muted/30'
+      className='group relative flex items-start gap-4 rounded-lg border-2 border-transparent p-3 transition-colors hover:border-border hover:bg-muted/50'
     >
       {/* Date column */}
       <div className='flex flex-col items-center min-w-[48px] pt-0.5'>
@@ -133,9 +133,9 @@ function SessionRow({
           <p
             className={cn(
               "mt-1.5 text-xs leading-relaxed",
-              topInsight.type === "positive" && "text-emerald-400/80",
-              topInsight.type === "warning" && "text-amber-400/80",
-              topInsight.type === "achievement" && "text-sky-400/80",
+              topInsight.type === "positive" && "text-emerald-700",
+              topInsight.type === "warning" && "text-amber-700",
+              topInsight.type === "achievement" && "text-sky-700",
               topInsight.type === "neutral" && "text-muted-foreground",
             )}
           >
@@ -167,11 +167,11 @@ function SessionRow({
           <span
             className={cn(
               "text-sm font-semibold",
-              session.scores.sessionQuality >= 80 && "text-emerald-400",
+              session.scores.sessionQuality >= 80 && "text-emerald-700",
               session.scores.sessionQuality >= 60 &&
                 session.scores.sessionQuality < 80 &&
-                "text-sky-400",
-              session.scores.sessionQuality < 60 && "text-amber-400",
+                "text-sky-700",
+              session.scores.sessionQuality < 60 && "text-amber-700",
             )}
           >
             {session.scores.sessionQuality}

@@ -10,26 +10,30 @@ interface DashboardNavProps {
 
 export function DashboardNav({ athleteName }: DashboardNavProps) {
   return (
-    <nav className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/dashboard" className="flex items-center gap-2 group">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 transition-colors group-hover:bg-primary/20">
-            <Activity className="h-4 w-4 text-primary" />
+    <nav className='sticky top-0 z-50 border-b-2 border-border bg-background'>
+      <div className='mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8'>
+        <Link href='/dashboard' className='flex items-center gap-2 group'>
+          <div className='flex h-8 w-8 items-center justify-center rounded border-2 border-border bg-primary text-primary-foreground retro-shadow-sm transition-transform group-hover:-translate-y-0.5'>
+            <Activity className='h-4 w-4' />
           </div>
-          <span className="text-sm font-semibold tracking-tight">vroom-vroom</span>
+          <span className='text-sm font-extrabold tracking-widest uppercase'>
+            vroom-vroom
+          </span>
         </Link>
 
-        <div className="flex items-center gap-4">
+        <div className='flex items-center gap-4'>
           {athleteName && (
-            <span className="text-xs text-muted-foreground">{athleteName}</span>
+            <span className='text-xs font-mono text-muted-foreground'>
+              {athleteName}
+            </span>
           )}
-          <form action="/api/auth/signout" method="POST">
+          <form action='/api/auth/signout' method='POST'>
             <button
-              type="submit"
+              type='submit'
               className={cn(
-                "rounded-md px-3 py-1.5 text-xs font-medium",
-                "text-muted-foreground hover:text-foreground",
-                "transition-colors"
+                "rounded border-2 border-border px-3 py-1 text-xs font-bold uppercase tracking-wider",
+                "bg-card text-foreground retro-shadow-sm",
+                "hover:-translate-y-0.5 hover:translate-x-0 transition-transform active:translate-y-0",
               )}
             >
               Sign out

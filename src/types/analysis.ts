@@ -62,7 +62,14 @@ export interface SessionScores {
 export interface TrainingInsight {
   id: string;
   type: "positive" | "neutral" | "warning" | "achievement";
-  category: "pace" | "endurance" | "efficiency" | "recovery" | "trail" | "fitness" | "form";
+  category:
+    | "pace"
+    | "endurance"
+    | "efficiency"
+    | "recovery"
+    | "trail"
+    | "fitness"
+    | "form";
   message: string;
   detail: string | null;
 }

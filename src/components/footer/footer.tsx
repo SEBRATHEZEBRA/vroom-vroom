@@ -6,8 +6,8 @@ export const Footer = () => {
       <Image
         src='/powered-by-strava.png'
         alt='Powered by Strava'
-        width={140}
-        height={35}
+        width={90}
+        height={20}
       />
       <p className='text-xs'>&copy; 2025 vroom-vroom</p>
     </footer>

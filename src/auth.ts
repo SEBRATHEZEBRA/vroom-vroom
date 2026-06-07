@@ -56,17 +56,20 @@ async function safeRefresh(
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
-    Strava({
-      authorization: {
-        url: "https://www.strava.com/oauth/authorize",
-        params: {
-          scope: "activity:read_all,profile:read_all",
-          approval_prompt: "force",
-          response_type: "code",
+    {
+      ...Strava({
+        authorization: {
+          url: "https://www.strava.com/oauth/authorize",
+          params: {
+            scope: "activity:read_all,profile:read_all",
+            approval_prompt: "force",
+            response_type: "code",
+          },
         },
-      },
-      token: "https://www.strava.com/oauth/token",
-    }),
+        token: "https://www.strava.com/oauth/token",
+      }),
+      checks: ["state"],
+    },
   ],
   // debug: true,
   useSecureCookies: false,

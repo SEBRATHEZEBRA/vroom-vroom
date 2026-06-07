@@ -72,7 +72,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     },
   ],
   // debug: true,
-  useSecureCookies: false,
   events: {
     async signIn({ profile }) {
       if (!profile?.id) return;

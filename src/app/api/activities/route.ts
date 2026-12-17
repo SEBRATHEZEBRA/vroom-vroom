@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { auth } from "@/auth";
+import { getStravaSession } from "@/lib/session";
 import { fetchActivities, isActivityPeriod } from "@/lib/fetchAthleteActivities";
 
 export async function GET(request: Request) {
   try {
-    const session = await auth();
+    const session = await getStravaSession();
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
         { status: 400 },
       );
     }
-    const activities = await fetchActivities(period);
+    const activities = await fetchActivities(session.accessToken, period);
     
     return NextResponse.json(activities);
   } catch (error) {

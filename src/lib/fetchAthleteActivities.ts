@@ -1,6 +1,5 @@
-import axios from "axios";
 import { describeError } from "@/lib/errors";
-import { auth } from "@/auth";
+import { stravaGet } from "@/lib/strava/client";
 
 const PER_PAGE = 100;
 const MAX_PAGES = 10;
@@ -91,18 +90,10 @@ const annualParams = () => {
 };
 
 export const fetchActivities = async (
+  accessToken: string,
   period: ActivityPeriod,
 ): Promise<AthleteActivity[]> => {
   try {
-    const session = await auth();
-
-    if (!session?.accessToken || (session as { error?: string }).error) {
-      console.error(
-        "No valid access token — session expired or refresh failed",
-      );
-      return [];
-    }
-
     let params;
     switch (period) {
       case "weekly":
@@ -124,17 +115,13 @@ export const fetchActivities = async (
       page = 1;
     const allActivities: AthleteActivity[] = [];
     do {
-      const response = await axios.get(
-        "https://www.strava.com/api/v3/athlete/activities",
-        {
-          headers: {
-            Authorization: `Bearer ${session.accessToken}`,
-          },
-          params: { ...params, page, per_page: PER_PAGE },
-        },
+      const pageData = await stravaGet<AthleteActivity[]>(
+        accessToken,
+        "/athlete/activities",
+        { ...params, page, per_page: PER_PAGE },
       );
-      hasMoreData = response.data.length === PER_PAGE;
-      allActivities.push(...response.data);
+      hasMoreData = pageData.length === PER_PAGE;
+      allActivities.push(...pageData);
       ++page;
     } while (hasMoreData && page <= MAX_PAGES);
 

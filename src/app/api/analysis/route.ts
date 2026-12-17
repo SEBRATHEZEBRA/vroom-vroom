@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { getStravaSession } from "@/lib/session";
 import { getCachedAnalyses, analyzeAndPersist } from "@/lib/sync";
 import { fetchDetailedActivity } from "@/lib/strava/fetchDetailedActivity";
 
 export async function GET(request: Request) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
+    const session = await getStravaSession();
+    if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const userId = session.user.id;
 
     const { searchParams } = new URL(request.url);
     const activityId = searchParams.get("activityId");
@@ -23,10 +22,10 @@ export async function GET(request: Request) {
     }
 
     // Check the user's own DB cache first
-    const { cached } = await getCachedAnalyses(userId, [stravaId]);
+    const { cached } = await getCachedAnalyses(session.userId, [stravaId]);
     const cachedAnalysis = cached.get(stravaId);
     if (cachedAnalysis) {
-      const detailed = await fetchDetailedActivity(stravaId);
+      const detailed = await fetchDetailedActivity(session.accessToken, stravaId);
       if (!detailed) {
         return NextResponse.json(
           { error: "Activity not found" },
@@ -41,7 +40,7 @@ export async function GET(request: Request) {
     }
 
     // Not cached — analyze and persist
-    const result = await analyzeAndPersist(stravaId, userId, []);
+    const result = await analyzeAndPersist(session, stravaId, []);
     if (!result) {
       return NextResponse.json(
         { error: "Activity not found" },

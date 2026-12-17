@@ -1,5 +1,16 @@
 import axios from "axios";
+import { describeError } from "@/lib/errors";
 import { auth } from "@/auth";
+
+const PER_PAGE = 100;
+const MAX_PAGES = 10;
+
+export const ACTIVITY_PERIODS = ["weekly", "monthly", "annual"] as const;
+export type ActivityPeriod = (typeof ACTIVITY_PERIODS)[number];
+
+export function isActivityPeriod(value: string): value is ActivityPeriod {
+  return (ACTIVITY_PERIODS as readonly string[]).includes(value);
+}
 
 export interface AthleteActivity {
   id: number;
@@ -80,7 +91,7 @@ const annualParams = () => {
 };
 
 export const fetchActivities = async (
-  period: "weekly" | "monthly" | "annual",
+  period: ActivityPeriod,
 ): Promise<AthleteActivity[]> => {
   try {
     const session = await auth();
@@ -107,6 +118,8 @@ export const fetchActivities = async (
         throw new Error(`Invalid period: ${period}`);
     }
 
+    // Bounded pagination: Strava rate-limits the whole app (~100 requests per
+    // 15 minutes), so never let a single request page indefinitely.
     let hasMoreData = false,
       page = 1;
     const allActivities: AthleteActivity[] = [];
@@ -115,15 +128,21 @@ export const fetchActivities = async (
         "https://www.strava.com/api/v3/athlete/activities",
         {
           headers: {
-            Authorization: `Bearer ${session?.accessToken}`,
+            Authorization: `Bearer ${session.accessToken}`,
           },
-          params: { ...params, page },
+          params: { ...params, page, per_page: PER_PAGE },
         },
       );
-      hasMoreData = response.data.length === 30;
+      hasMoreData = response.data.length === PER_PAGE;
       allActivities.push(...response.data);
       ++page;
-    } while (hasMoreData);
+    } while (hasMoreData && page <= MAX_PAGES);
+
+    if (hasMoreData) {
+      console.warn(
+        `Activity list truncated at ${MAX_PAGES * PER_PAGE} for period "${period}"`,
+      );
+    }
 
     const activities: AthleteActivity[] = allActivities.map(
       (activity: AthleteActivity) => {
@@ -152,7 +171,7 @@ export const fetchActivities = async (
 
     return activities;
   } catch (err) {
-    console.error("Error fetching athlete info:", err);
+    console.error("Error fetching athlete activities:", describeError(err));
 
     return [];
   }

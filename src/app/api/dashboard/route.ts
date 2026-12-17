@@ -42,7 +42,7 @@ export async function GET() {
 
     // 2+4. Sync to DB and check cache in parallel — they are independent
     const [{ cached, uncachedStravaIds }] = await Promise.all([
-      getCachedAnalyses(stravaIds),
+      getCachedAnalyses(userId, stravaIds),
       syncActivities(userId, activities),
     ]);
     // 5. Analyze only uncached activities (the expensive part) — run in parallel

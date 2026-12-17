@@ -1,4 +1,5 @@
 import axios from "axios";
+import { describeError } from "@/lib/errors";
 import { fetchAthleteInfo } from "@/lib/fetchAthleteInfo";
 import { auth } from "@/auth";
 
@@ -45,6 +46,6 @@ export const fetchAthleteStats = async (
     );
     setAthleteStats(response.data);
   } catch (err) {
-    console.error("Error fetching athlete info:", err);
+    console.error("Error fetching athlete stats:", describeError(err));
   }
 };

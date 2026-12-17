@@ -1,4 +1,5 @@
 import axios from "axios";
+import { describeError } from "@/lib/errors";
 import { auth } from "@/auth";
 
 interface AthleteInfo {
@@ -31,7 +32,7 @@ export const fetchAthleteInfo = async (): Promise<AthleteInfo | undefined> => {
 
     return response.data;
   } catch (err) {
-    console.error("Error fetching athlete info:", err);
+    console.error("Error fetching athlete info:", describeError(err));
 
     return undefined;
   }

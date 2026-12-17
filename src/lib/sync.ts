@@ -57,10 +57,15 @@ export async function syncActivities(
 }
 
 /**
- * For a list of Strava activity IDs, return cached analyses from DB.
- * Activities without an analysis are returned as needing computation.
+ * For a list of Strava activity IDs, return the user's cached analyses from DB.
+ * Only activities owned by `userId` are matched, so one user can never read
+ * another user's analysis. Activities without an analysis are returned as
+ * needing computation.
  */
-export async function getCachedAnalyses(stravaIds: number[]): Promise<{
+export async function getCachedAnalyses(
+  userId: string,
+  stravaIds: number[],
+): Promise<{
   cached: Map<number, SessionAnalysis>;
   uncachedStravaIds: number[];
 }> {
@@ -69,7 +74,10 @@ export async function getCachedAnalyses(stravaIds: number[]): Promise<{
   }
   try {
     const dbActivities = await prisma.activity.findMany({
-      where: { stravaId: { in: stravaIds.map((id) => BigInt(id)) } },
+      where: {
+        userId,
+        stravaId: { in: stravaIds.map((id) => BigInt(id)) },
+      },
       include: { analysis: true },
     });
 
@@ -149,8 +157,9 @@ export async function analyzeAndPersist(
   // Persist to DB — non-fatal if DB is unreachable
   if (!isDbAvailable()) return { analysis, detailed };
   try {
-    const dbActivity = await prisma.activity.findUnique({
-      where: { stravaId: BigInt(stravaId) },
+    // Only write to the activity if it belongs to this user
+    const dbActivity = await prisma.activity.findFirst({
+      where: { stravaId: BigInt(stravaId), userId },
       select: { id: true },
     });
 

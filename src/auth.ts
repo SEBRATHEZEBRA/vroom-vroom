@@ -2,16 +2,38 @@ import NextAuth from "next-auth";
 import Strava from "next-auth/providers/strava";
 import { prisma, isDbAvailable, markDbFailed } from "@/lib/db";
 
-// Singleton refresh lock — prevents concurrent refresh attempts from racing
-let refreshPromise: Promise<Record<string, unknown>> | null = null;
+interface RefreshedTokens {
+  accessToken: string;
+  refreshToken: string;
+  expires_at: number;
+}
 
-async function refreshStravaToken(token: Record<string, unknown>) {
-  const refreshToken = token.refreshToken as string | undefined;
+// Refreshes keyed by the refresh token being exchanged, so concurrent requests
+// for the same user share one Strava call, and one user's result can never be
+// handed to another user. Completed results are kept briefly because a request
+// whose middleware just refreshed still carries the old cookie into the route
+// handler, which would otherwise refresh a second time.
+const refreshes = new Map<string, Promise<RefreshedTokens>>();
+const REFRESH_REUSE_MS = 60_000;
 
-  if (!refreshToken) {
-    throw new Error("No refresh token available — user must re-authenticate");
-  }
+function refreshOnce(refreshToken: string): Promise<RefreshedTokens> {
+  const existing = refreshes.get(refreshToken);
+  if (existing) return existing;
 
+  const promise = refreshStravaToken(refreshToken);
+  refreshes.set(refreshToken, promise);
+  promise.then(
+    () => {
+      setTimeout(() => refreshes.delete(refreshToken), REFRESH_REUSE_MS).unref?.();
+    },
+    () => refreshes.delete(refreshToken),
+  );
+  return promise;
+}
+
+async function refreshStravaToken(
+  refreshToken: string,
+): Promise<RefreshedTokens> {
   const response = await fetch("https://www.strava.com/oauth/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -31,27 +53,10 @@ async function refreshStravaToken(token: Record<string, unknown>) {
   }
 
   return {
-    ...token,
     accessToken: data.access_token as string,
     refreshToken: (data.refresh_token as string) ?? refreshToken,
     expires_at: data.expires_at as number,
-    error: undefined,
   };
-}
-
-async function safeRefresh(
-  token: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  // If a refresh is already in-flight, reuse its result
-  if (refreshPromise) {
-    return refreshPromise;
-  }
-
-  refreshPromise = refreshStravaToken(token).finally(() => {
-    refreshPromise = null;
-  });
-
-  return refreshPromise;
 }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -180,7 +185,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
       // Token has expired or is about to — refresh with lock
       try {
-        return await safeRefresh(token);
+        const refreshed = await refreshOnce(token.refreshToken as string);
+        return { ...token, ...refreshed, error: undefined };
       } catch (err) {
         console.error("Token refresh failed:", err);
         return { ...token, error: "RefreshTokenError" };

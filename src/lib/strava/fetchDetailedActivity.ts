@@ -1,4 +1,5 @@
 import axios from "axios";
+import { describeError } from "@/lib/errors";
 import { auth } from "@/auth";
 import type { DetailedActivity } from "@/types/activity";
 
@@ -60,7 +61,10 @@ export async function fetchDetailedActivity(
       average_temp: a.average_temp ?? null,
     };
   } catch (err) {
-    console.error(`Error fetching detailed activity ${activityId}:`, err);
+    console.error(
+      `Error fetching detailed activity ${activityId}:`,
+      describeError(err),
+    );
     return null;
   }
 }

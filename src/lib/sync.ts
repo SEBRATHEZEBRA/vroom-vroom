@@ -1,4 +1,5 @@
-import { Prisma, type Activity } from "@prisma/client";
+import { after } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma, isDbAvailable, markDbFailed } from "@/lib/db";
 import { describeError } from "@/lib/errors";
 import { fetchDetailedActivity } from "@/lib/strava/fetchDetailedActivity";
@@ -17,6 +18,8 @@ import type { StravaSession } from "@/lib/session";
 // ---------------------------------------------------------------------------
 // Activity store. The database is the source of truth; Strava is synced into
 // it at most every SYNC_INTERVAL_MS per user, and only for a recent window.
+// Reads never wait for a sync except the user's very first one: later syncs
+// run after the response is sent, and the response says one is under way.
 //
 // When the database is unreachable (or the user has no DB row yet) every
 // function falls back to calling Strava directly, without persisting.
@@ -26,6 +29,11 @@ import type { StravaSession } from "@/lib/session";
 export const ANALYSIS_VERSION = 1;
 
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
+/**
+ * How long a started sync holds the lock. It also spaces out retries after
+ * a failed sync, since a failure leaves the lock to expire on its own.
+ */
+const SYNC_LOCK_MS = 60 * 1000;
 /** Each sync re-reads this many days so recent edits and deletions show up. */
 const RECENT_WINDOW_DAYS = 28;
 /** History loaded on a user's first sync. */
@@ -61,42 +69,98 @@ function byStartDesc(a: AthleteActivity, b: AthleteActivity): number {
 }
 
 // ---------------------------------------------------------------------------
+// User state: sync bookkeeping and analysis settings, read in one query
+// ---------------------------------------------------------------------------
+
+const USER_STATE_SELECT = {
+  stravaId: true,
+  lastSyncedAt: true,
+  historySyncedAt: true,
+  syncStartedAt: true,
+  thresholdPace: true,
+  maxHeartRate: true,
+  restingHR: true,
+  sex: true,
+} satisfies Prisma.UserSelect;
+
+type UserState = Prisma.UserGetPayload<{ select: typeof USER_STATE_SELECT }>;
+
+function loadUserState(userId: string): Promise<UserState | null> {
+  return prisma.user.findUnique({ where: { id: userId }, select: USER_STATE_SELECT });
+}
+
+// ---------------------------------------------------------------------------
 // Sync
 // ---------------------------------------------------------------------------
 
-// Concurrent requests for the same user on this instance share one sync.
-const inflightSyncs = new Map<string, Promise<void>>();
-
 /**
- * Bring the user's stored activities up to date with Strava, unless that
- * happened within the last SYNC_INTERVAL_MS. A Strava failure is logged and
- * the stored data is served as-is; a DB failure is thrown.
+ * Start a sync if the user's data is due for one. The first sync runs inline,
+ * since until it finishes there is nothing to show; later ones run after the
+ * response. Returns whether a sync is still under way when this returns.
  */
-async function ensureSynced(session: StravaSession): Promise<void> {
-  const existing = inflightSyncs.get(session.userId);
-  if (existing) return existing;
+async function scheduleSync(
+  session: StravaSession,
+  user: UserState,
+): Promise<{ syncing: boolean; ranInline: boolean }> {
+  const now = Date.now();
+  if (user.syncStartedAt && now - user.syncStartedAt.getTime() < SYNC_LOCK_MS) {
+    return { syncing: true, ranInline: false };
+  }
+  if (user.lastSyncedAt && now - user.lastSyncedAt.getTime() < SYNC_INTERVAL_MS) {
+    return { syncing: false, ranInline: false };
+  }
 
-  const promise = runSync(session).finally(() =>
-    inflightSyncs.delete(session.userId),
-  );
-  inflightSyncs.set(session.userId, promise);
-  return promise;
+  if (!user.historySyncedAt) {
+    const outcome = await runSync(session, user);
+    return { syncing: outcome === "busy", ranInline: outcome === "done" };
+  }
+
+  after(async () => {
+    try {
+      await runSync(session, user);
+    } catch (err) {
+      markDbFailed();
+      console.warn("Background sync failed:", describeError(err));
+    }
+  });
+  return { syncing: true, ranInline: false };
 }
 
-async function runSync({ userId, accessToken }: StravaSession): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { lastSyncedAt: true, historySyncedAt: true },
-  });
-  if (!user) return;
-
+/**
+ * Sync the user's activities from Strava. Returns "busy" if another request
+ * already holds the sync lock, "failed" if Strava couldn't be reached (the
+ * lock is then left to expire, delaying the retry), and "done" otherwise.
+ * Throws on DB failure.
+ */
+async function runSync(
+  { userId, accessToken }: StravaSession,
+  user: UserState,
+): Promise<"done" | "busy" | "failed"> {
   const now = new Date();
-  if (
-    user.lastSyncedAt &&
-    now.getTime() - user.lastSyncedAt.getTime() < SYNC_INTERVAL_MS
-  ) {
-    return;
-  }
+
+  // Take the lock, unless another request holds it or has just synced.
+  // Atomic, so two server instances never sync the same user at once.
+  const { count } = await prisma.user.updateMany({
+    where: {
+      id: userId,
+      AND: [
+        {
+          OR: [
+            { syncStartedAt: null },
+            { syncStartedAt: { lt: new Date(now.getTime() - SYNC_LOCK_MS) } },
+          ],
+        },
+        {
+          OR: [
+            { lastSyncedAt: null },
+            { lastSyncedAt: { lt: new Date(now.getTime() - SYNC_INTERVAL_MS) } },
+          ],
+        },
+      ],
+    },
+    data: { syncStartedAt: now },
+  });
+  if (count === 0) return "busy";
 
   // First sync loads a year of history. Later syncs re-read the recent
   // window, reaching back to the previous sync if that was longer ago.
@@ -109,40 +173,34 @@ async function runSync({ userId, accessToken }: StravaSession): Promise<void> {
     if (windowStart < backfillStart) windowStart = backfillStart;
   }
 
-  let fetched: { activities: AthleteActivity[]; truncated: boolean };
-  try {
-    fetched = await fetchActivitiesBetween(accessToken, windowStart, now);
-  } catch (err) {
-    if (err instanceof StravaApiError) {
-      console.warn("Strava sync failed, serving stored activities:", describeError(err));
-      return;
-    }
-    throw err;
+  // The Strava list and the stored rows are independent: fetch both at once.
+  const [fetched, stored] = await Promise.all([
+    fetchActivitiesBetween(accessToken, windowStart, now).catch((err) => {
+      if (err instanceof StravaApiError) return err;
+      throw err;
+    }),
+    loadStoredWindow(userId, windowStart, now),
+  ]);
+  if (fetched instanceof StravaApiError) {
+    console.warn("Strava sync failed, serving stored activities:", describeError(fetched));
+    return "failed";
   }
 
-  await reconcileWindow(userId, fetched.activities, windowStart, now, {
+  await reconcileWindow(userId, fetched.activities, stored, {
     // A truncated list is incomplete, so absence from it proves nothing.
     deleteMissing: !fetched.truncated,
+    // Saved in the same transaction, which also releases the lock.
+    userUpdate: {
+      lastSyncedAt: now,
+      historySyncedAt: user.historySyncedAt ?? now,
+      syncStartedAt: null,
+    },
   });
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: { lastSyncedAt: now, historySyncedAt: user.historySyncedAt ?? now },
-  });
+  return "done";
 }
 
-/**
- * Make the user's stored activities in [windowStart, windowEnd] match what
- * Strava returned: insert new ones, update changed ones, delete removed ones.
- */
-async function reconcileWindow(
-  userId: string,
-  activities: AthleteActivity[],
-  windowStart: Date,
-  windowEnd: Date,
-  { deleteMissing }: { deleteMissing: boolean },
-): Promise<void> {
-  const stored = await prisma.activity.findMany({
+function loadStoredWindow(userId: string, windowStart: Date, windowEnd: Date) {
+  return prisma.activity.findMany({
     where: { userId, startDate: { gte: windowStart, lte: windowEnd } },
     select: {
       id: true,
@@ -157,10 +215,30 @@ async function reconcileWindow(
       commentCount: true,
     },
   });
+}
+
+type StoredWindowRow = Awaited<ReturnType<typeof loadStoredWindow>>[number];
+
+/**
+ * Make the user's stored activities in the synced window match what Strava
+ * returned: insert new ones, update changed ones, delete removed ones. All
+ * writes go in one transaction with a fixed number of statements, however
+ * many activities changed.
+ */
+async function reconcileWindow(
+  userId: string,
+  activities: AthleteActivity[],
+  stored: StoredWindowRow[],
+  {
+    deleteMissing,
+    userUpdate,
+  }: { deleteMissing: boolean; userUpdate: Prisma.UserUpdateInput },
+): Promise<void> {
   const storedByStravaId = new Map(stored.map((s) => [s.stravaId, s]));
 
   const toCreate: Prisma.ActivityCreateManyInput[] = [];
-  const updates: Prisma.PrismaPromise<unknown>[] = [];
+  const edited: { id: string; fields: ReturnType<typeof summaryFields> }[] = [];
+  const counts: { id: string; kudos: number; comments: number }[] = [];
 
   for (const a of activities) {
     const fields = summaryFields(a);
@@ -168,35 +246,13 @@ async function reconcileWindow(
 
     if (!row) {
       toCreate.push({ stravaId: BigInt(a.id), userId, ...fields });
-      continue;
-    }
-
-    const inputsChanged = ANALYSIS_INPUT_FIELDS.some(
-      (f) => row[f] !== fields[f],
-    );
-    if (inputsChanged) {
-      // Edited on Strava (renamed, cropped, sport changed): the stored detail
-      // and analysis no longer match, so drop them to be rebuilt on demand.
-      updates.push(
-        prisma.activity.update({
-          where: { id: row.id },
-          data: { ...fields, detailed: Prisma.DbNull, detailedFetchedAt: null },
-        }),
-        prisma.sessionAnalysis.deleteMany({ where: { activityId: row.id } }),
-      );
+    } else if (ANALYSIS_INPUT_FIELDS.some((f) => row[f] !== fields[f])) {
+      edited.push({ id: row.id, fields });
     } else if (
       row.kudosCount !== fields.kudosCount ||
       row.commentCount !== fields.commentCount
     ) {
-      updates.push(
-        prisma.activity.update({
-          where: { id: row.id },
-          data: {
-            kudosCount: fields.kudosCount,
-            commentCount: fields.commentCount,
-          },
-        }),
-      );
+      counts.push({ id: row.id, kudos: fields.kudosCount, comments: fields.commentCount });
     }
   }
 
@@ -205,15 +261,46 @@ async function reconcileWindow(
     ? stored.filter((s) => !fetchedIds.has(s.stravaId)).map((s) => s.id)
     : [];
 
-  await prisma.$transaction([
-    ...(toCreate.length
-      ? [prisma.activity.createMany({ data: toCreate, skipDuplicates: true })]
-      : []),
-    ...updates,
-    ...(removedIds.length
-      ? [prisma.activity.deleteMany({ where: { id: { in: removedIds } } })]
-      : []),
-  ]);
+  const writes: Prisma.PrismaPromise<unknown>[] = [];
+  if (toCreate.length) {
+    writes.push(prisma.activity.createMany({ data: toCreate, skipDuplicates: true }));
+  }
+  if (edited.length) {
+    // Edited on Strava (renamed, cropped, sport changed): the stored detail
+    // and analysis no longer match, so drop them to be rebuilt on demand.
+    // Edits are rare, so these stay one update per activity.
+    for (const { id, fields } of edited) {
+      writes.push(
+        prisma.activity.update({
+          where: { id },
+          data: { ...fields, detailed: Prisma.DbNull, detailedFetchedAt: null },
+        }),
+      );
+    }
+    writes.push(
+      prisma.sessionAnalysis.deleteMany({
+        where: { activityId: { in: edited.map((e) => e.id) } },
+      }),
+    );
+  }
+  if (counts.length) {
+    // Kudos and comment counts change often: one statement for all of them.
+    const values = Prisma.join(
+      counts.map((c) => Prisma.sql`(${c.id}, ${c.kudos}::int, ${c.comments}::int)`),
+    );
+    writes.push(prisma.$executeRaw`
+      UPDATE "activities" AS a
+      SET "kudosCount" = v.kudos, "commentCount" = v.comments, "updatedAt" = NOW()
+      FROM (VALUES ${values}) AS v(id, kudos, comments)
+      WHERE a.id = v.id
+    `);
+  }
+  if (removedIds.length) {
+    writes.push(prisma.activity.deleteMany({ where: { id: { in: removedIds } } }));
+  }
+  writes.push(prisma.user.update({ where: { id: userId }, data: userUpdate }));
+
+  await prisma.$transaction(writes);
 }
 
 function summaryFields(a: AthleteActivity) {
@@ -240,40 +327,35 @@ function summaryFields(a: AthleteActivity) {
 }
 
 // ---------------------------------------------------------------------------
-// Activity lists
+// Reads
 // ---------------------------------------------------------------------------
 
-/**
- * The user's activities that started on or after `since`, newest first.
- * Served from the DB after a sync; from Strava directly if the DB is down.
- */
-export async function loadActivities(
-  session: StravaSession,
-  since: Date,
-): Promise<AthleteActivity[]> {
-  if (canUseDb(session.userId)) {
-    try {
-      await ensureSynced(session);
-      const rows = await prisma.activity.findMany({
-        where: { userId: session.userId, startDate: { gte: since } },
-        orderBy: { startDate: "desc" },
-      });
-      return rows.map(rowToSummary);
-    } catch (err) {
-      markDbFailed();
-      console.warn("DB unavailable, reading activities from Strava:", describeError(err));
-    }
-  }
+/** Only the columns a summary needs, never the large JSON detail. */
+const SUMMARY_SELECT = {
+  stravaId: true,
+  name: true,
+  distance: true,
+  movingTime: true,
+  elapsedTime: true,
+  totalElevationGain: true,
+  elevHigh: true,
+  elevLow: true,
+  startDate: true,
+  startDateLocal: true,
+  timezone: true,
+  sportType: true,
+  type: true,
+  kudosCount: true,
+  commentCount: true,
+  athleteCount: true,
+  averageSpeed: true,
+  maxSpeed: true,
+  calories: true,
+} satisfies Prisma.ActivitySelect;
 
-  const { activities } = await fetchActivitiesBetween(
-    session.accessToken,
-    since,
-    new Date(),
-  );
-  return activities.sort(byStartDesc);
-}
+type SummaryRow = Prisma.ActivityGetPayload<{ select: typeof SUMMARY_SELECT }>;
 
-function rowToSummary(row: Activity): AthleteActivity {
+function rowToSummary(row: SummaryRow): AthleteActivity {
   return {
     id: Number(row.stravaId),
     name: row.name,
@@ -295,6 +377,106 @@ function rowToSummary(row: Activity): AthleteActivity {
     max_speed: row.maxSpeed,
     calories: row.calories,
   };
+}
+
+export interface ActivitySnapshot {
+  /** Activities since the requested date, newest first. */
+  activities: AthleteActivity[];
+  /** Analyses of the most recent runs requested, keyed by Strava id. */
+  analyses: Map<number, SessionAnalysis>;
+  /** A sync with Strava is under way: newer data may be available shortly. */
+  syncing: boolean;
+}
+
+/**
+ * The user's activities that started on or after `since`, plus analyses of
+ * the `analyzeRecentRuns` most recent runs among them.
+ *
+ * In the usual case (synced recently, analyses cached) this is a single
+ * round of parallel DB queries. Served from Strava directly if the DB is down.
+ */
+export async function loadActivities(
+  session: StravaSession,
+  since: Date,
+  { analyzeRecentRuns = 0 }: { analyzeRecentRuns?: number } = {},
+): Promise<ActivitySnapshot> {
+  if (canUseDb(session.userId)) {
+    try {
+      const snapshot = await loadActivitiesFromDb(session, since, analyzeRecentRuns);
+      if (snapshot) return snapshot;
+    } catch (err) {
+      if (err instanceof StravaApiError) throw err;
+      markDbFailed();
+      console.warn("DB unavailable, reading activities from Strava:", describeError(err));
+    }
+  }
+
+  // Fallback: everything from Strava, persisting nothing.
+  const { activities } = await fetchActivitiesBetween(session.accessToken, since, new Date());
+  activities.sort(byStartDesc);
+  const runs = activities.filter((a) => isRun(a.sport_type));
+  const contextRuns = runs.map((a) => ({
+    startDate: new Date(a.start_date),
+    averageSpeed: a.average_speed,
+    movingTime: a.moving_time,
+  }));
+  const analyses = new Map<number, SessionAnalysis>();
+  await Promise.all(
+    runs.slice(0, analyzeRecentRuns).map(async (a) => {
+      const detailed = await fetchDetailedActivity(session.accessToken, a.id).catch(
+        () => null, // already logged; skip this activity
+      );
+      if (detailed) analyses.set(a.id, analyze(detailed, null, contextRuns));
+    }),
+  );
+  return { activities, analyses, syncing: false };
+}
+
+/** Returns null when the user has no DB row, so the caller falls back. */
+async function loadActivitiesFromDb(
+  session: StravaSession,
+  since: Date,
+  analyzeRecentRuns: number,
+  afterInlineSync = false,
+): Promise<ActivitySnapshot | null> {
+  const { userId } = session;
+
+  // One round trip: user state, summaries and cached analyses in parallel.
+  const [user, rows, storedAnalyses] = await Promise.all([
+    loadUserState(userId),
+    prisma.activity.findMany({
+      where: { userId, startDate: { gte: since } },
+      orderBy: { startDate: "desc" },
+      select: SUMMARY_SELECT,
+    }),
+    analyzeRecentRuns > 0
+      ? prisma.sessionAnalysis.findMany({
+          where: { userId, activity: { startDate: { gte: since } } },
+          select: { result: true, inputsKey: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  if (!user) return null;
+
+  let syncing = false;
+  if (!afterInlineSync) {
+    const scheduled = await scheduleSync(session, user);
+    if (scheduled.ranInline) {
+      // The first sync just stored the user's history: read it back.
+      return loadActivitiesFromDb(session, since, analyzeRecentRuns, true);
+    }
+    syncing = scheduled.syncing;
+  }
+
+  const activities = rows.map(rowToSummary);
+  const analyses = await ensureAnalyses(
+    session,
+    user,
+    activities,
+    storedAnalyses,
+    analyzeRecentRuns,
+  );
+  return { activities, analyses, syncing };
 }
 
 // ---------------------------------------------------------------------------
@@ -352,13 +534,6 @@ function analyze(
   });
 }
 
-async function loadPrefs(userId: string): Promise<UserPrefs | null> {
-  return prisma.user.findUnique({
-    where: { id: userId },
-    select: { thresholdPace: true, maxHeartRate: true, restingHR: true, sex: true },
-  });
-}
-
 /** The user's runs that can serve as context for activities in [from, to]. */
 async function loadContextRuns(
   userId: string,
@@ -375,87 +550,59 @@ async function loadContextRuns(
   });
 }
 
-type RowWithAnalysis = Prisma.ActivityGetPayload<{ include: { analysis: true } }>;
-
 /** The stored analysis, if it was computed with the current inputs. */
-function freshAnalysis(row: RowWithAnalysis, inputsKey: string): SessionAnalysis | null {
-  const a = row.analysis;
-  if (!a?.result || a.inputsKey !== inputsKey) return null;
-  return a.result as unknown as SessionAnalysis;
+function freshAnalysis(
+  stored: { result: Prisma.JsonValue; inputsKey: string | null } | null | undefined,
+  inputsKey: string,
+): SessionAnalysis | null {
+  if (!stored?.result || stored.inputsKey !== inputsKey) return null;
+  return stored.result as unknown as SessionAnalysis;
 }
 
 /**
- * Analyses for the given activities, keyed by Strava id. Cached analyses are
- * served from the DB; the rest are computed from the stored detail, fetching
- * it from Strava only when it was never stored. An activity whose detail
- * cannot be fetched is left out.
+ * Analyses of the `count` most recent runs in `activities`. Fresh stored
+ * analyses are used as they are; the rest are computed from the stored
+ * detail, fetching it from Strava only when it was never stored, and saved.
+ * A run whose detail cannot be fetched is left out.
  */
-export async function loadAnalyses(
-  session: StravaSession,
-  activities: AthleteActivity[],
-): Promise<Map<number, SessionAnalysis>> {
-  if (activities.length === 0) return new Map();
-
-  if (canUseDb(session.userId)) {
-    try {
-      return await loadAnalysesFromDb(session, activities);
-    } catch (err) {
-      markDbFailed();
-      console.warn("DB unavailable, analyzing without cache:", describeError(err));
-    }
-  }
-
-  // Fallback: fetch and analyze everything, persisting nothing.
-  const contextRuns = activities
-    .filter((a) => isRun(a.sport_type))
-    .map((a) => ({
-      startDate: new Date(a.start_date),
-      averageSpeed: a.average_speed,
-      movingTime: a.moving_time,
-    }));
-  const results = new Map<number, SessionAnalysis>();
-  await Promise.all(
-    activities.map(async (a) => {
-      const detailed = await fetchDetailedActivity(session.accessToken, a.id).catch(
-        () => null, // already logged; skip this activity
-      );
-      if (detailed) results.set(a.id, analyze(detailed, null, contextRuns));
-    }),
-  );
-  return results;
-}
-
-async function loadAnalysesFromDb(
+async function ensureAnalyses(
   { userId, accessToken }: StravaSession,
+  prefs: UserPrefs,
   activities: AthleteActivity[],
+  storedAnalyses: { result: Prisma.JsonValue; inputsKey: string | null }[],
+  count: number,
 ): Promise<Map<number, SessionAnalysis>> {
-  const [rows, prefs] = await Promise.all([
-    prisma.activity.findMany({
-      where: { userId, stravaId: { in: activities.map((a) => BigInt(a.id)) } },
-      include: { analysis: true },
-    }),
-    loadPrefs(userId),
-  ]);
-  const inputsKey = inputsKeyFor(prefs);
-
   const results = new Map<number, SessionAnalysis>();
-  const stale: RowWithAnalysis[] = [];
-  for (const row of rows) {
-    const cached = freshAnalysis(row, inputsKey);
-    if (cached) results.set(Number(row.stravaId), cached);
-    else stale.push(row);
-  }
-  if (stale.length === 0) return results;
+  if (count === 0) return results;
 
-  const starts = stale.map((r) => r.startDate.getTime());
-  const contextRuns = await loadContextRuns(
-    userId,
-    new Date(Math.min(...starts)),
-    new Date(Math.max(...starts)),
-  );
+  const inputsKey = inputsKeyFor(prefs);
+  for (const stored of storedAnalyses) {
+    const analysis = freshAnalysis(stored, inputsKey);
+    if (analysis) results.set(analysis.activityId, analysis);
+  }
+
+  const recentRuns = activities.filter((a) => isRun(a.sport_type)).slice(0, count);
+  const staleIds = recentRuns.filter((a) => !results.has(a.id)).map((a) => a.id);
+  // Keep only the analyses that were asked for
+  for (const id of [...results.keys()]) {
+    if (!recentRuns.some((r) => r.id === id)) results.delete(id);
+  }
+  if (staleIds.length === 0) return results;
+
+  // Only now load the (large) stored detail, and only for these runs.
+  const starts = recentRuns
+    .filter((a) => staleIds.includes(a.id))
+    .map((a) => new Date(a.start_date).getTime());
+  const [rows, contextRuns] = await Promise.all([
+    prisma.activity.findMany({
+      where: { userId, stravaId: { in: staleIds.map((id) => BigInt(id)) } },
+      select: { id: true, stravaId: true, detailed: true },
+    }),
+    loadContextRuns(userId, new Date(Math.min(...starts)), new Date(Math.max(...starts))),
+  ]);
 
   await Promise.all(
-    stale.map(async (row) => {
+    rows.map(async (row) => {
       let detailed = row.detailed as unknown as DetailedActivity | null;
       if (!detailed) {
         detailed = await fetchDetailedActivity(accessToken, Number(row.stravaId)).catch(
@@ -504,17 +651,21 @@ async function loadActivityAnalysisFromDb(
   { userId, accessToken }: StravaSession,
   stravaId: number,
 ) {
-  const [row, prefs] = await Promise.all([
+  const [row, user] = await Promise.all([
     prisma.activity.findFirst({
       where: { userId, stravaId: BigInt(stravaId) },
-      include: { analysis: true },
+      select: {
+        id: true,
+        detailed: true,
+        analysis: { select: { result: true, inputsKey: true } },
+      },
     }),
-    loadPrefs(userId),
+    loadUserState(userId),
   ]);
-  const inputsKey = inputsKeyFor(prefs);
+  const inputsKey = inputsKeyFor(user);
 
   const stored = row?.detailed as unknown as DetailedActivity | null | undefined;
-  const cached = row && freshAnalysis(row, inputsKey);
+  const cached = freshAnalysis(row?.analysis, inputsKey);
   if (stored && cached) return { activity: stored, analysis: cached, fromCache: true };
 
   const detailed = stored ?? (await fetchDetailedActivity(accessToken, stravaId));
@@ -522,25 +673,19 @@ async function loadActivityAnalysisFromDb(
 
   const start = new Date(detailed.start_date);
   const contextRuns = await loadContextRuns(userId, start, start);
-  const analysis = analyze(detailed, prefs, contextRuns);
+  const analysis = analyze(detailed, user, contextRuns);
 
   let activityId = row?.id;
-  if (!activityId) {
-    // Not synced yet (e.g. older than the backfill). Store it only if it is
-    // this user's own activity, never someone else's that Strava let us read.
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { stravaId: true },
+  // Not synced yet (e.g. older than the backfill). Store it only if it is
+  // this user's own activity, never someone else's that Strava let us read.
+  if (!activityId && user && detailed.athlete_id === user.stravaId) {
+    const created = await prisma.activity.upsert({
+      where: { stravaId: BigInt(stravaId) },
+      update: {},
+      create: { stravaId: BigInt(stravaId), userId, ...summaryFields(detailToSummary(detailed)) },
+      select: { id: true, userId: true },
     });
-    if (user && detailed.athlete_id === user.stravaId) {
-      const created = await prisma.activity.upsert({
-        where: { stravaId: BigInt(stravaId) },
-        update: {},
-        create: { stravaId: BigInt(stravaId), userId, ...summaryFields(detailToSummary(detailed)) },
-        select: { id: true, userId: true },
-      });
-      if (created.userId === userId) activityId = created.id;
-    }
+    if (created.userId === userId) activityId = created.id;
   }
   if (activityId) {
     await persist(activityId, userId, detailed, !stored, analysis, inputsKey);

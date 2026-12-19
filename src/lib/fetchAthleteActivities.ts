@@ -1,7 +1,8 @@
 import { stravaGet } from "@/lib/strava/client";
 
-const PER_PAGE = 100;
-const MAX_PAGES = 10;
+// Strava's maximum page size
+const PER_PAGE = 200;
+const MAX_PAGES = 5;
 
 export const ACTIVITY_PERIODS = ["weekly", "monthly", "annual"] as const;
 export type ActivityPeriod = (typeof ACTIVITY_PERIODS)[number];

@@ -22,7 +22,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const activities = await loadActivities(session, periodStart(period));
+    const { activities } = await loadActivities(session, periodStart(period));
     return NextResponse.json(activities);
   } catch (error) {
     const stravaResponse = stravaErrorResponse(error);

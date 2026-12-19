@@ -30,6 +30,9 @@ model User {
   // activities; historySyncedAt is set once the first one-year backfill ran.
   lastSyncedAt    DateTime?
   historySyncedAt DateTime?
+  // Set while a sync runs, so two server instances never sync one user at
+  // once. Expires after a minute, which also spaces out retries on failure.
+  syncStartedAt   DateTime?
 
   activities    Activity[]
   analyses      SessionAnalysis[]

@@ -4,7 +4,8 @@ import { analyzeSession } from "@/lib/intelligence";
 import type { DetailedActivity } from "@/types/activity";
 import type { SessionAnalysis } from "@/types/analysis";
 import type { AthleteActivity } from "@/lib/fetchAthleteActivities";
-import type { Prisma } from "@prisma/client";
+import type { StravaSession } from "@/lib/session";
+import { Prisma } from "@prisma/client";
 
 // ---------------------------------------------------------------------------
 // Sync Strava activities → DB and cache SessionAnalysis results
@@ -12,6 +13,15 @@ import type { Prisma } from "@prisma/client";
 
 const syncTtlMs = 5 * 60 * 1000;
 const lastSyncedAt = new Map<string, number>();
+
+function markSynced(userId: string) {
+  const now = Date.now();
+  // Drop expired entries so the map only holds recently active users
+  for (const [id, at] of lastSyncedAt) {
+    if (now - at >= syncTtlMs) lastSyncedAt.delete(id);
+  }
+  lastSyncedAt.set(userId, now);
+}
 
 /**
  * Upsert activities from Strava into the database for a given user.
@@ -49,7 +59,7 @@ export async function syncActivities(
       })),
       skipDuplicates: true,
     });
-    lastSyncedAt.set(userId, Date.now());
+    markSynced(userId);
   } catch (err) {
     markDbFailed();
     console.warn("DB unavailable — activity sync skipped:", err);
@@ -57,10 +67,15 @@ export async function syncActivities(
 }
 
 /**
- * For a list of Strava activity IDs, return cached analyses from DB.
- * Activities without an analysis are returned as needing computation.
+ * For a list of Strava activity IDs, return the user's cached analyses from DB.
+ * Only activities owned by `userId` are matched, so one user can never read
+ * another user's analysis. Activities without an analysis are returned as
+ * needing computation.
  */
-export async function getCachedAnalyses(stravaIds: number[]): Promise<{
+export async function getCachedAnalyses(
+  userId: string,
+  stravaIds: number[],
+): Promise<{
   cached: Map<number, SessionAnalysis>;
   uncachedStravaIds: number[];
 }> {
@@ -69,7 +84,10 @@ export async function getCachedAnalyses(stravaIds: number[]): Promise<{
   }
   try {
     const dbActivities = await prisma.activity.findMany({
-      where: { stravaId: { in: stravaIds.map((id) => BigInt(id)) } },
+      where: {
+        userId,
+        stravaId: { in: stravaIds.map((id) => BigInt(id)) },
+      },
       include: { analysis: true },
     });
 
@@ -112,11 +130,11 @@ export async function getCachedAnalyses(stravaIds: number[]): Promise<{
  * then persist the result to the DB.
  */
 export async function analyzeAndPersist(
+  { userId, accessToken }: StravaSession,
   stravaId: number,
-  userId: string,
   recentActivities: { averageSpeed: number; movingTime: number }[],
 ): Promise<{ analysis: SessionAnalysis; detailed: DetailedActivity } | null> {
-  const detailed = await fetchDetailedActivity(stravaId);
+  const detailed = await fetchDetailedActivity(accessToken, stravaId);
   if (!detailed) return null;
 
   // Get user prefs from DB — non-fatal if DB is unreachable
@@ -149,8 +167,9 @@ export async function analyzeAndPersist(
   // Persist to DB — non-fatal if DB is unreachable
   if (!isDbAvailable()) return { analysis, detailed };
   try {
-    const dbActivity = await prisma.activity.findUnique({
-      where: { stravaId: BigInt(stravaId) },
+    // Only write to the activity if it belongs to this user
+    const dbActivity = await prisma.activity.findFirst({
+      where: { stravaId: BigInt(stravaId), userId },
       select: { id: true },
     });
 
@@ -176,13 +195,11 @@ export async function analyzeAndPersist(
         },
       });
 
-      const dbData = sessionAnalysisToDbData(analysis, dbActivity.id, userId);
+      const dbData = sessionAnalysisToDbData(analysis);
       await prisma.sessionAnalysis.upsert({
         where: { activityId: dbActivity.id },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        update: dbData as any,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        create: { activityId: dbActivity.id, userId, ...dbData } as any,
+        update: dbData,
+        create: { activityId: dbActivity.id, userId, ...dbData },
       });
     }
   } catch (err) {
@@ -209,7 +226,7 @@ interface DbSessionAnalysis {
   gradeAdjustedPace: number | null;
   averageHR: number | null;
   maxHR: number | null;
-  hrZoneDistribution: Prisma.InputJsonValue | null;
+  hrZoneDistribution: Prisma.InputJsonValue | Prisma.NullTypes.JsonNull;
   hrDrift: number | null;
   intensityFactor: number | null;
   totalAscent: number;
@@ -231,11 +248,7 @@ interface DbSessionAnalysis {
   insights: Prisma.InputJsonValue;
 }
 
-function sessionAnalysisToDbData(
-  a: SessionAnalysis,
-  _activityId: string,
-  _userId: string,
-): Omit<DbSessionAnalysis, "activityId" | "userId"> {
+function sessionAnalysisToDbData(a: SessionAnalysis): DbSessionAnalysis {
   return {
     workoutType: a.workoutType,
     workoutTypeConfidence: a.workoutTypeConfidence,
@@ -248,8 +261,7 @@ function sessionAnalysisToDbData(
     gradeAdjustedPace: a.pace.gradeAdjustedPace,
     averageHR: a.heartRate?.averageHR ?? null,
     maxHR: a.heartRate?.maxHR ?? null,
-    hrZoneDistribution: (a.heartRate?.hrZoneDistribution ??
-      null) as Prisma.InputJsonValue | null,
+    hrZoneDistribution: a.heartRate?.hrZoneDistribution ?? Prisma.JsonNull,
     hrDrift: a.heartRate?.hrDrift ?? null,
     intensityFactor: a.heartRate?.intensityFactor ?? null,
     totalAscent: a.elevation.totalAscent,

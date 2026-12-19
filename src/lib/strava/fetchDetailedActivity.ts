@@ -1,5 +1,5 @@
-import axios from "axios";
-import { auth } from "@/auth";
+import { describeError } from "@/lib/errors";
+import { stravaGet } from "@/lib/strava/client";
 import type { DetailedActivity } from "@/types/activity";
 
 // ---------------------------------------------------------------------------
@@ -8,23 +8,12 @@ import type { DetailedActivity } from "@/types/activity";
 // ---------------------------------------------------------------------------
 
 export async function fetchDetailedActivity(
+  accessToken: string,
   activityId: number,
 ): Promise<DetailedActivity | null> {
   try {
-    const session = await auth();
-    if (!session?.accessToken || (session as { error?: string }).error)
-      return null;
-
-    const response = await axios.get(
-      `https://www.strava.com/api/v3/activities/${activityId}`,
-      {
-        headers: {
-          Authorization: `Bearer ${session.accessToken}`,
-        },
-      },
-    );
-
-    const a = response.data;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw Strava payload, mapped below
+    const a = await stravaGet<any>(accessToken, `/activities/${activityId}`);
 
     return {
       id: a.id,
@@ -60,7 +49,10 @@ export async function fetchDetailedActivity(
       average_temp: a.average_temp ?? null,
     };
   } catch (err) {
-    console.error(`Error fetching detailed activity ${activityId}:`, err);
+    console.error(
+      `Error fetching detailed activity ${activityId}:`,
+      describeError(err),
+    );
     return null;
   }
 }

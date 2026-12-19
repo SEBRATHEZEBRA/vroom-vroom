@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { isValidSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { DashboardNav } from "@/components/dashboard/DashboardNav";
 
@@ -9,7 +10,7 @@ export default async function DashboardLayout({
 }) {
   const session = await auth();
 
-  if (!session) {
+  if (!isValidSession(session)) {
     redirect("/login");
   }
 

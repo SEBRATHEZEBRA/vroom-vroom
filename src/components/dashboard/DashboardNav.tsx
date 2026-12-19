@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { signOutAction } from "@/app/actions";
 
 interface DashboardNavProps {
   athleteName?: string;
@@ -27,7 +28,7 @@ export function DashboardNav({ athleteName }: DashboardNavProps) {
               {athleteName}
             </span>
           )}
-          <form action='/api/auth/signout' method='POST'>
+          <form action={signOutAction}>
             <button
               type='submit'
               className={cn(

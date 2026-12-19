@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { isValidSession } from "@/lib/session";
 import { SignIn } from "@/components/buttons/signIn";
 import { redirect } from "next/navigation";
 import { Activity, Zap, TrendingUp, Brain } from "lucide-react";
@@ -6,7 +7,7 @@ import { Activity, Zap, TrendingUp, Brain } from "lucide-react";
 export default async function LoginPage() {
   const session = await auth();
 
-  if (session) {
+  if (isValidSession(session)) {
     redirect("/");
   }
 

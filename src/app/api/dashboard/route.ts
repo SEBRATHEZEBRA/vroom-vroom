@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { getStravaSession } from "@/lib/session";
 import { fetchActivities } from "@/lib/fetchAthleteActivities";
 import { computeTrainingStatus } from "@/lib/intelligence";
 import {
@@ -23,14 +23,14 @@ import type { SessionAnalysis, WeekSummary } from "@/types/analysis";
 
 export async function GET() {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
+    const session = await getStravaSession();
+    if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const userId = session.user.id;
+    const { userId, accessToken } = session;
     // 1. Fetch recent activities from Strava (last 4 weeks)
-    const activities = await fetchActivities("monthly");
+    const activities = await fetchActivities(accessToken, "monthly");
 
     // 3. Filter to running activities (needed before cache check)
     const runActivities = activities.filter((a) =>
@@ -42,7 +42,7 @@ export async function GET() {
 
     // 2+4. Sync to DB and check cache in parallel — they are independent
     const [{ cached, uncachedStravaIds }] = await Promise.all([
-      getCachedAnalyses(stravaIds),
+      getCachedAnalyses(userId, stravaIds),
       syncActivities(userId, activities),
     ]);
     // 5. Analyze only uncached activities (the expensive part) — run in parallel
@@ -53,7 +53,7 @@ export async function GET() {
 
     await Promise.all(
       uncachedStravaIds.map(async (stravaId) => {
-        const result = await analyzeAndPersist(stravaId, userId, recentContext);
+        const result = await analyzeAndPersist(session, stravaId, recentContext);
         if (result) {
           cached.set(stravaId, result.analysis);
         }

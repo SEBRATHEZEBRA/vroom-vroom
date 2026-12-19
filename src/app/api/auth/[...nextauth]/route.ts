@@ -1,13 +1,23 @@
 import type { NextRequest } from "next/server";
 import { handlers } from "@/auth";
 
-export const { POST } = handlers;
-
 // The Strava access token is kept in the encrypted session cookie for
-// server-side use only. `/api/auth/session` is the one place the session is
-// serialised to the browser, so strip the token there.
+// server-side use only. `/api/auth/session` is where Auth.js serialises the
+// session to the browser — via GET (read) and POST (useSession().update()) —
+// so strip the token from both.
+
 export async function GET(req: NextRequest) {
-  const res = await handlers.GET(req);
+  return stripAccessToken(req, await handlers.GET(req));
+}
+
+export async function POST(req: NextRequest) {
+  return stripAccessToken(req, await handlers.POST(req));
+}
+
+async function stripAccessToken(
+  req: NextRequest,
+  res: Response,
+): Promise<Response> {
   if (!req.nextUrl.pathname.endsWith("/session") || !res.ok) return res;
 
   const body = await res.json();

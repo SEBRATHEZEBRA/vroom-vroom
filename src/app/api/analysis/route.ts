@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getStravaSession } from "@/lib/session";
 import { getCachedAnalyses, analyzeAndPersist } from "@/lib/sync";
 import { fetchDetailedActivity } from "@/lib/strava/fetchDetailedActivity";
+import { StravaApiError } from "@/lib/strava/client";
+import { describeError } from "@/lib/errors";
 
 export async function GET(request: Request) {
   try {
@@ -54,7 +56,26 @@ export async function GET(request: Request) {
       fromCache: false,
     });
   } catch (error) {
-    console.error("Error analyzing activity:", error);
+    // Strava outages aren't "not found": report them as upstream failures
+    if (error instanceof StravaApiError) {
+      if (error.status === 401) {
+        // Token revoked or invalid on Strava's side: the user must sign in again
+        return NextResponse.json(
+          { error: "Strava authorization expired, sign in again" },
+          { status: 401 },
+        );
+      }
+      const rateLimited = error.status === 429;
+      return NextResponse.json(
+        {
+          error: rateLimited
+            ? "Strava rate limit reached, try again shortly"
+            : "Strava is unavailable, try again shortly",
+        },
+        { status: rateLimited ? 503 : 502 },
+      );
+    }
+    console.error("Error analyzing activity:", describeError(error));
     return NextResponse.json(
       { error: "Error analyzing activity" },
       { status: 500 },

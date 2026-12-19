@@ -51,11 +51,19 @@ export async function GET() {
       movingTime: a.moving_time,
     }));
 
+    // A Strava failure on one activity skips it rather than failing the
+    // whole dashboard (fetchDetailedActivity already logged the error).
     await Promise.all(
       uncachedStravaIds.map(async (stravaId) => {
-        const result = await analyzeAndPersist(session, stravaId, recentContext);
-        if (result) {
-          cached.set(stravaId, result.analysis);
+        try {
+          const result = await analyzeAndPersist(
+            session,
+            stravaId,
+            recentContext,
+          );
+          if (result) cached.set(stravaId, result.analysis);
+        } catch {
+          // skipped
         }
       }),
     );

@@ -7,11 +7,17 @@ const STRAVA_API = "https://www.strava.com/api/v3";
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export class StravaApiError extends Error {
+  /** HTTP status from Strava, or null when no response arrived (network error / timeout). */
   constructor(
-    readonly status: number,
+    readonly status: number | null,
     readonly path: string,
+    reason?: string,
   ) {
-    super(`Strava API GET ${path} responded ${status}`);
+    super(
+      status === null
+        ? `Strava API GET ${path} failed: ${reason ?? "no response"}`
+        : `Strava API GET ${path} responded ${status}`,
+    );
     this.name = "StravaApiError";
   }
 }
@@ -26,11 +32,17 @@ export async function stravaGet<T>(
     url.searchParams.set(key, String(value));
   }
 
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    cache: "no-store",
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : "network error";
+    throw new StravaApiError(null, path, reason);
+  }
 
   if (!res.ok) throw new StravaApiError(res.status, path);
   return (await res.json()) as T;

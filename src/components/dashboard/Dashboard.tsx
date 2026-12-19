@@ -118,6 +118,7 @@ export function Dashboard() {
       calories: number;
     }) => ({
       id: a.id,
+      athlete_id: null,
       name: a.name,
       description: null,
       distance: a.distance,

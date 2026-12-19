@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { getStravaSession } from "@/lib/session";
-import { fetchActivities } from "@/lib/fetchAthleteActivities";
+import { periodStart, RUN_SPORT_TYPES } from "@/lib/fetchAthleteActivities";
 import { computeTrainingStatus } from "@/lib/intelligence";
-import {
-  syncActivities,
-  getCachedAnalyses,
-  analyzeAndPersist,
-} from "@/lib/sync";
+import { loadActivities, loadAnalyses } from "@/lib/sync";
+import { stravaErrorResponse } from "@/lib/strava/errorResponse";
+import { describeError } from "@/lib/errors";
 import type { SessionAnalysis, WeekSummary } from "@/types/analysis";
 
 // ---------------------------------------------------------------------------
@@ -14,11 +12,10 @@ import type { SessionAnalysis, WeekSummary } from "@/types/analysis";
 // Returns: recent session analyses, weekly summaries, training status
 //
 // Flow:
-//   1. Fetch recent activities from Strava (summary data)
-//   2. Sync them to DB (upsert — no duplicates)
-//   3. For running activities: check DB for cached analyses
-//   4. Only fetch detailed data + analyze for uncached activities
-//   5. Return everything
+//   1. Load the last 4 weeks of activities from the DB (synced from Strava
+//      at most every few minutes)
+//   2. Load analyses for the 10 most recent runs: cached ones come from the
+//      DB, the rest are computed and stored
 // ---------------------------------------------------------------------------
 
 export async function GET() {
@@ -28,54 +25,23 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { userId, accessToken } = session;
-    // 1. Fetch recent activities from Strava (last 4 weeks)
-    const activities = await fetchActivities(accessToken, "monthly");
-
-    // 3. Filter to running activities (needed before cache check)
+    // Newest first
+    const activities = await loadActivities(session, periodStart("monthly"));
     const runActivities = activities.filter((a) =>
-      ["Run", "TrailRun", "VirtualRun"].includes(a.sport_type),
+      RUN_SPORT_TYPES.includes(a.sport_type),
     );
-
     const recentRuns = runActivities.slice(0, 10);
-    const stravaIds = recentRuns.map((r) => r.id);
 
-    // 2+4. Sync to DB and check cache in parallel — they are independent
-    const [{ cached, uncachedStravaIds }] = await Promise.all([
-      getCachedAnalyses(userId, stravaIds),
-      syncActivities(userId, activities),
-    ]);
-    // 5. Analyze only uncached activities (the expensive part) — run in parallel
-    const recentContext = runActivities.map((a) => ({
-      averageSpeed: a.average_speed,
-      movingTime: a.moving_time,
-    }));
+    // An activity whose detail can't be fetched from Strava is left out
+    // rather than failing the whole dashboard.
+    const analysisById = await loadAnalyses(session, recentRuns);
 
-    // A Strava failure on one activity skips it rather than failing the
-    // whole dashboard (fetchDetailedActivity already logged the error).
-    await Promise.all(
-      uncachedStravaIds.map(async (stravaId) => {
-        try {
-          const result = await analyzeAndPersist(
-            session,
-            stravaId,
-            recentContext,
-          );
-          if (result) cached.set(stravaId, result.analysis);
-        } catch {
-          // skipped
-        }
-      }),
-    );
-
-    // 6. Collect analyses in order
     const analyses: SessionAnalysis[] = [];
     for (const run of recentRuns) {
-      const analysis = cached.get(run.id);
+      const analysis = analysisById.get(run.id);
       if (analysis) analyses.push(analysis);
     }
 
-    // Build weekly summaries
     const weekSummaries = buildWeekSummaries(activities);
 
     // Compute training status from daily loads
@@ -95,7 +61,9 @@ export async function GET() {
       trainingStatus,
     });
   } catch (error) {
-    console.error("Error building dashboard data:", error);
+    const stravaResponse = stravaErrorResponse(error);
+    if (stravaResponse) return stravaResponse;
+    console.error("Error building dashboard data:", describeError(error));
     return NextResponse.json(
       { error: "Error building dashboard data" },
       { status: 500 },

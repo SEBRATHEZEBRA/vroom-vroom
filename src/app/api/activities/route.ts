@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { getStravaSession } from "@/lib/session";
-import { fetchActivities, isActivityPeriod } from "@/lib/fetchAthleteActivities";
+import { isActivityPeriod, periodStart } from "@/lib/fetchAthleteActivities";
+import { loadActivities } from "@/lib/sync";
+import { stravaErrorResponse } from "@/lib/strava/errorResponse";
+import { describeError } from "@/lib/errors";
 
 export async function GET(request: Request) {
   try {
@@ -18,11 +21,13 @@ export async function GET(request: Request) {
         { status: 400 },
       );
     }
-    const activities = await fetchActivities(session.accessToken, period);
-    
+
+    const activities = await loadActivities(session, periodStart(period));
     return NextResponse.json(activities);
   } catch (error) {
-    console.error("Error fetching activities:", error);
+    const stravaResponse = stravaErrorResponse(error);
+    if (stravaResponse) return stravaResponse;
+    console.error("Error fetching activities:", describeError(error));
     return NextResponse.json({ error: "Error fetching activities" }, { status: 500 });
   }
 }

@@ -32,6 +32,8 @@ export interface StravaLap {
 
 export interface DetailedActivity {
   id: number;
+  /** Strava id of the athlete who owns the activity. */
+  athlete_id: number | null;
   name: string;
   description: string | null;
   distance: number;

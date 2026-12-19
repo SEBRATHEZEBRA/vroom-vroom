@@ -127,7 +127,8 @@ export async function getCachedAnalyses(
 
 /**
  * Analyze an activity via Strava detail fetch + intelligence engine,
- * then persist the result to the DB.
+ * then persist the result to the DB. Returns null if Strava has no such
+ * activity; throws if Strava is unavailable.
  */
 export async function analyzeAndPersist(
   { userId, accessToken }: StravaSession,

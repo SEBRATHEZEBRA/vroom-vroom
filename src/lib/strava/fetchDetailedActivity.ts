@@ -1,10 +1,14 @@
 import { describeError } from "@/lib/errors";
-import { stravaGet } from "@/lib/strava/client";
+import { StravaApiError, stravaGet } from "@/lib/strava/client";
 import type { DetailedActivity } from "@/types/activity";
 
 // ---------------------------------------------------------------------------
 // Fetch a detailed activity from Strava (includes splits, laps, HR data)
 // The summary endpoint (/athlete/activities) omits these fields.
+//
+// Returns null only when Strava reports the activity doesn't exist (or isn't
+// visible to this athlete). Other failures — rate limits, 5xx, timeouts —
+// are thrown so callers don't mistake an outage for a missing activity.
 // ---------------------------------------------------------------------------
 
 export async function fetchDetailedActivity(
@@ -49,10 +53,11 @@ export async function fetchDetailedActivity(
       average_temp: a.average_temp ?? null,
     };
   } catch (err) {
+    if (err instanceof StravaApiError && err.status === 404) return null;
     console.error(
       `Error fetching detailed activity ${activityId}:`,
       describeError(err),
     );
-    return null;
+    throw err;
   }
 }

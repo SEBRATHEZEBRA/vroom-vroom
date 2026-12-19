@@ -10,41 +10,35 @@ import { RecoveryIndicator } from "./RecoveryIndicator";
 import { RecentSessions } from "./RecentSessions";
 import { InsightsPanel } from "./InsightsPanel";
 import { formatDistance, formatDuration, formatPace } from "@/lib/formatters";
-import type { DashboardData } from "@/types/analysis";
+import type { DashboardPayload } from "@/lib/dashboard";
 import type { DetailedActivity } from "@/types/activity";
 
-async function fetchDashboardData(): Promise<
-  DashboardData & { activities: DetailedActivity[] }
-> {
+async function fetchDashboardData(): Promise<DashboardPayload> {
   const res = await fetch("/api/dashboard");
   if (!res.ok) throw new Error("Failed to fetch dashboard data");
-  const data = await res.json();
-  return {
-    ...data,
-    activities: data.recentSessions.map((s: { activityId: number }) => ({
-      ...s,
-      id: s.activityId,
-    })),
-  };
-}
-
-async function fetchRecentActivities() {
-  const res = await fetch("/api/activities?period=monthly");
-  if (!res.ok) throw new Error("Failed to fetch activities");
   return res.json();
 }
 
-export function Dashboard() {
+/** While the server syncs with Strava, re-check this often, at most this many times. */
+const SYNC_POLL_MS = 3000;
+const SYNC_POLL_LIMIT = 6;
+
+export function Dashboard({
+  initialData,
+}: {
+  initialData: DashboardPayload | null;
+}) {
   const { data: dashData, isLoading: dashLoading } = useQuery({
     queryKey: ["dashboard"],
     queryFn: fetchDashboardData,
+    initialData: initialData ?? undefined,
     staleTime: 5 * 60 * 1000,
-  });
-
-  const { data: rawActivities } = useQuery({
-    queryKey: ["activities", "monthly"],
-    queryFn: fetchRecentActivities,
-    staleTime: 5 * 60 * 1000,
+    // Pick up newly synced activities without a manual refresh
+    refetchInterval: (query) =>
+      query.state.data?.syncing &&
+      query.state.dataUpdateCount <= SYNC_POLL_LIMIT
+        ? SYNC_POLL_MS
+        : false,
   });
 
   if (dashLoading) {
@@ -59,7 +53,7 @@ export function Dashboard() {
     );
   }
 
-  const { recentSessions, weekSummaries, trainingStatus } = dashData;
+  const { recentSessions, weekSummaries, trainingStatus, activities } = dashData;
 
   // Aggregate this week's stats from rawActivities
   const now = new Date();
@@ -72,7 +66,7 @@ export function Dashboard() {
     ),
   ).getTime();
 
-  const thisWeekActivities = (rawActivities ?? []).filter(
+  const thisWeekActivities = activities.filter(
     (a: { start_date: string }) => new Date(a.start_date).getTime() >= mondayTs,
   );
 
@@ -99,25 +93,10 @@ export function Dashboard() {
   const allInsights = recentSessions.flatMap((s) => s.insights);
 
   // Build DetailedActivity stubs from raw activities for the session list
-  const activityDetails: DetailedActivity[] = (rawActivities ?? []).map(
-    (a: {
-      id: number;
-      name: string;
-      distance: number;
-      moving_time: number;
-      elapsed_time: number;
-      total_elevation_gain: number;
-      elev_high: number;
-      elev_low: number;
-      start_date: string;
-      start_date_local: string;
-      timezone: string;
-      sport_type: string;
-      average_speed: number;
-      max_speed: number;
-      calories: number;
-    }) => ({
+  const activityDetails: DetailedActivity[] = activities.map(
+    (a) => ({
       id: a.id,
+      athlete_id: null,
       name: a.name,
       description: null,
       distance: a.distance,
@@ -128,9 +107,9 @@ export function Dashboard() {
       elev_low: a.elev_low ?? 0,
       start_date: a.start_date,
       start_date_local: a.start_date_local,
-      timezone: a.timezone,
+      timezone: a.timezone ?? "",
       sport_type: a.sport_type,
-      type: a.sport_type,
+      type: a.type,
       workout_type: null,
       average_speed: a.average_speed,
       max_speed: a.max_speed,
@@ -222,7 +201,7 @@ export function Dashboard() {
   );
 }
 
-function DashboardSkeleton() {
+export function DashboardSkeleton() {
   return (
     <div className='mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6'>
       <div className='space-y-2'>

@@ -26,6 +26,14 @@ model User {
   maxHeartRate  Int?
   restingHR     Int?
 
+  // Strava sync state. lastSyncedAt gates how often Strava is asked for new
+  // activities; historySyncedAt is set once the first one-year backfill ran.
+  lastSyncedAt    DateTime?
+  historySyncedAt DateTime?
+  // Set while a sync runs, so two server instances never sync one user at
+  // once. Expires after a minute, which also spaces out retries on failure.
+  syncStartedAt   DateTime?
+
   activities    Activity[]
   analyses      SessionAnalysis[]
 
@@ -70,6 +78,14 @@ model Activity {
   prCount             Int       @default(0)
   achievementCount    Int       @default(0)
   kudosCount          Int       @default(0)
+  commentCount        Int       @default(0)
+  athleteCount        Int       @default(1)
+
+  // Full DetailedActivity payload from Strava, so detail views and
+  // re-analysis never need to go back to Strava. Cleared when the activity
+  // changes on Strava.
+  detailed            Json?
+  detailedFetchedAt   DateTime?
 
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -132,6 +148,12 @@ model SessionAnalysis {
   estimatedTSS            Float
 
   insights                Json      // TrainingInsight[]
+
+  // The full SessionAnalysis as computed, returned as-is on cache hits.
+  // inputsKey records the engine version and user settings it was computed
+  // with; a mismatch means it is stale and gets recomputed.
+  result                  Json?
+  inputsKey               String?
 
   analyzedAt              DateTime  @default(now())
   createdAt               DateTime  @default(now())

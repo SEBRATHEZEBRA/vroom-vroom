@@ -21,6 +21,7 @@ export async function fetchDetailedActivity(
 
     return {
       id: a.id,
+      athlete_id: a.athlete?.id ?? null,
       name: a.name,
       description: a.description ?? null,
       distance: a.distance,
